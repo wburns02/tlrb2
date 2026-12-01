@@ -37,3 +37,7 @@ Project: full reverse engineering of Tony La Russa Baseball II (1993 DOS) and in
   the frontend handoff); reach it through MAIN > UTILITIES. To capture a pre-/EXPAND state on a throwaway install,
   set a flag file in the `:util` route and copy the league dir at `:start` when it exists.
 - Be terse in reports: what changed, test output tail, anything you could not do.
+
+## Project brief
+At the end of any session with meaningful changes, update this project's brief in the Google Drive 'Claude Project Briefs' folder.
+Brief file: `tlrb2.md` (folder: https://drive.google.com/drive/folders/156YouUaE_FnSsVceyediu8BeL8hWOfTf; local copy in ~/Docs/claude-project-briefs/). Never put secrets or customer personal data in a brief.
