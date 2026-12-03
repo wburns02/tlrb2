@@ -39,8 +39,12 @@ Builders (GLM-Flash via Hive) and the brain/orchestrator work in per-item worktr
 - `tools/m4/menu_patch.py:56` emits a SyntaxWarning (invalid escape) on import. Harmless, pre-existing.
 - DOS far-data budget: a 59 KB array broke DOS parity while the host build passed (240-entry cap passes). Specs now cap
   new C arrays at about 2 KB.
-- The merge helper `keepboth.py` is unsafe on dict, tuple and if-chain conflicts (duplicate keys, older value wins).
-  Read code hunks by hand.
+- C72 create a team (replace a team, 2026-12-03): C72a (Python reference `tools/m4/create_team.py`, merged 8ffa06a)
+  and C72b (C port `tools/m4/create_team_c/create_team.c`, `CTEAM.EXE` built by `build_create_team.py`, byte parity
+  tests in `test_create_team_c.py`, merged 885d9a4) are done. Open: C72c (UI screen) and C72d (rig season run).
+  The contract in `notes/C72_CREATE_TEAM.md` carries revisions K1, K2, K2b, K2c.
+- The merge helper `tools/m4/keepboth.py` now refuses dict, tuple and if-chain hunks and malformed markers (merged
+  c112d45, 15 tests in `test_keepboth.py`). It normalises CRLF and raises on non-UTF-8 input.
 - Full suite `python3 -m pytest -q -p no:cacheprovider tools/m4` (serial, 2026-10-15 13:21 on 5ea5f49 plus this
   lane's docs and holdout): 1381 passed in 290 s. Do not pass `-n`: the C build at collection races under xdist.
 - Tests that need `/mnt/nvme/tlrb2` data, fonts, dosbox-x or Open Watcom skip when those are missing.
