@@ -255,6 +255,7 @@ def test_no_team_old_v20_missing(host, tmp_path):
     {'stadium': ''}, {'stadium': 'x' * 9}, {'stadium': 'bad/name'}, {'stadium': 'a b'},
     {'name': 'ALPHA'}, {'name': 'FOXTROT'}, {'abbr': 'ALP'}, {'abbr': 'GOL'},
     {'name': 'NEW TEAM', 'abbr': 'BRA'},
+    {'name': 'NEW TEAM\n'}, {'abbr': 'NTM\n'}, {'stadium': 'grass\n'},
 ])
 def test_bad_form(host, tmp_path, kw):
     assert parity(host, tmp_path, lg(), f=tc.form(**kw))['status'] == 'bad-form'
