@@ -73,12 +73,12 @@ def check_form(form):
             or not isinstance(slot, int):
         return None
     name, abbr = form.get('name'), form.get('abbr')
-    if not isinstance(name, str) or not NAME_RE.match(name) or not name.strip(' '):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name) or not name.strip(' '):
         return None
-    if not isinstance(abbr, str) or not ABBR_RE.match(abbr):
+    if not isinstance(abbr, str) or not ABBR_RE.fullmatch(abbr):
         return None
     stadium = form.get('stadium', 'grass')
-    if not isinstance(stadium, str) or not STADIUM_RE.match(stadium):
+    if not isinstance(stadium, str) or not STADIUM_RE.fullmatch(stadium):
         return None
     main, accent = form.get('main'), form.get('accent')
     if not _valid_ramp(main) or not _valid_ramp(accent):

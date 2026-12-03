@@ -146,8 +146,9 @@ def test_fill_empty_reproducible():
         rng = rollover.Rng(seed)
         ct.fill_empty(img, 100, rng, rookies.RookieGen(rng, faces=rookies.load_faces(None)))
         return bytes(img)
-    assert run(9) == run(9)
-    assert run(9) != run(10)
+    first, again, other = run(9), run(9), run(10)
+    assert first == again
+    assert first != other
 
 
 # ---------------------------------------------------------------- the happy path
@@ -463,17 +464,28 @@ def test_write_order_a_crash_before_the_maj_leaves_the_old_team_live(league, mon
     assert 'POOL1.V20' not in files
 
 
-def test_real_snapshot_copy(tmp_path):
-    src = '/mnt/nvme/tlrb2/snaps/m3_end/TEAMS/CLASSIC'
-    if not os.path.isdir(src):
-        pytest.skip('snapshot not present')
-    import shutil
-    d = str(tmp_path / 'real')
-    shutil.copytree(src, d)
-    r = ct.create_team(d, form(replace=(0, 3)), 5)
-    assert r['status'] == 'ok' and r['id'] == 7 and r['stem'] == 'clasale8'
-    check_lists(read_team(d, r['stem']))
-    maj = snap(d)['CLASSIC.MAJ']
-    tab = snap(d)['TEAMID.DAT']
-    ids = {k: st for k, _l, _s, st in teamids.teams(maj, [tab[8 * k:8 * k + 8] for k in range(32)])}
-    assert ids[7].startswith(b'clasale8') and 3 not in ids and len(ids) == 26
+REAL_SNAP = '/mnt/nvme/tlrb2/snaps/m3_end/TEAMS/CLASSIC'
+
+
+if os.path.isdir(REAL_SNAP):
+    def test_real_snapshot_copy(tmp_path):
+        src = REAL_SNAP
+        import shutil
+        d = str(tmp_path / 'real')
+        shutil.copytree(src, d)
+        r = ct.create_team(d, form(replace=(0, 3)), 5)
+        assert r['status'] == 'ok' and r['id'] == 7 and r['stem'] == 'clasale8'
+        check_lists(read_team(d, r['stem']))
+        maj = snap(d)['CLASSIC.MAJ']
+        tab = snap(d)['TEAMID.DAT']
+        ids = {k: st for k, _l, _s, st in teamids.teams(maj, [tab[8 * k:8 * k + 8] for k in range(32)])}
+        assert ids[7].startswith(b'clasale8') and 3 not in ids and len(ids) == 26
+
+
+@pytest.mark.parametrize('bad', [
+    {'name': 'NEW TEAM\n'}, {'abbr': 'NTM\n'}, {'stadium': 'grass\n'},
+    {'name': 'NEW\nTEAM'}, {'abbr': 'N\nM'}, {'stadium': 'gr\nss'}])
+def test_newline_in_text_fields_is_bad_form(league, bad):
+    before = snap(league)
+    assert ct.create_team(league, form(**bad), 5)['status'] == 'bad-form'
+    assert snap(league) == before

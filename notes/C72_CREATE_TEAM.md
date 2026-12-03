@@ -65,6 +65,103 @@ schedules and plays it like any other team. No outside tool run is needed, per W
 9. Both ports. create.py is the reference; create_c matches it byte for byte (file parity
    tests over the V20, MAJ and TEAMID.DAT bytes). C89, no new array over 2 KB.
 
+### Revision 2026-12-03 (K1: colour offsets pinned, two rule 3 errors corrected)
+
+No rig diff was needed: the colour block was decoded and rig-proved on 2026-10-07 (notes/FORMATS.md, V20 header,
+"TEAM COLORS"; Edit Team Colors writes all 48 B on a swatch click) and has an accessor pair in tools/v20.py
+(`Team.colors()`, `Team.set_colors(main, accent)`, `H_COLOR = 44`). Rule 3 of the original contract is replaced by:
+
+3. Header. The V20 is a copy of the division's slot 0 team file (via tools/v20.py `Team`) with:
+   - +0 name, 14 B field, 1..13 upper case chars A-Z, space, '.', NUL padded (`Team.set_name`; the earlier text said
+     16 B and 1..15 chars, which is wrong: +14..+15 is the league code "cl" and stays as copied). The MAJ entry
+     name is 16 B but carries the same name, so the form limit is 13 chars for both;
+   - +16 abbr, 3 B field, 2..3 chars A-Z, NUL padded (`Team.set_abbr`);
+   - +19 stadium STEM, 8 B NUL padded, e.g. 'grass', 'ASTRO' (`Team.set_stadium`; the earlier text said "stadium
+     byte", which is wrong: it is the 8 B stem of STADIUMS/<STEM>.CFG, bytes after the NUL are stale);
+   - +44..+91 colours: main colour 8 shades x (r,g,b) at +44 (24 B), accent colour 8 shades at +68 (24 B), VGA 6 bit
+     values 0..63, light to dark (`Team.set_colors`; `v & 63` is applied). The form carries two 8-shade ramps;
+   - every roster record (slots 0..79) zeroed, then the header lists rebuilt by rosters.repair on the filled roster.
+   - +38 wins and +39 losses are set to 0 (the copied slot 0 team may carry a record). Every other header byte
+     stays as copied from the slot 0 file.
+
+Rules 1, 2 and 4 to 9 are unchanged.
+
+### Revision 2026-12-03 (K2: replace-a-team made consistent with C12.3 and C69)
+
+The v1 build plan says "the slot and stem stay, TEAMID.DAT gives the slot a new stable id". That cannot hold:
+C12.3 resolves a team's id as the LOWEST k whose entry equals its stem and entries are never cleared or rewritten, so a
+team that keeps the stem keeps the old id and inherits the old franchise's history. v1 therefore changes the stem. The
+v1 contract, replacing rules 1, 2, 5, 6, 7, 8 for REPLACE mode (rules 3 as revised above, 4 and 9 unchanged; the ADD mode
+text stays for the later task):
+
+1. Target. form['replace'] = (L, slot) of an existing MAJ team (a `teamids.maj_teams` entry). The slot and the division
+   counts never change. Anything else: status `no-team`.
+2. Stem. The first of clasXlYN (X = a or n by league, Y = e for division 0 and w otherwise, N = 1..9) such that
+   `<STEM>.V20` does not exist in the league dir (any case), no MAJ team uses the stem and NO TEAMID.DAT entry equals it
+   (a retired franchise's stem must never match again). None: status `no-stem`. The old team's V20 stays on disk
+   unreferenced and untouched.
+3. (rule 3 of the K1 revision.)
+5. MAJ. Slot L, slot: name (16 B at S+0x0f+16*slot, upper case, NUL padded), abbr (3 B at S+0x18f+3*slot), stem (8 B at
+   S+0x1d7+8*slot, NUL padded). Every other MAJ byte stays as it was.
+6. TEAMID.DAT. The league's table if it exists, else `teamids.make_table(MAJ before the change)` (every current team keeps
+   its engine id; this is what ROSTERS /EXPAND does). The new team gets the lowest k, in the league's half (AL 0..15, NL
+   16..29; 30 and 31 are ALLSTAR), whose entry is unused (first byte NUL). The entry is the new stem. No such k: status
+   `no-id` and nothing is written. The replaced team keeps its entry, so its history stays under its old id. HISTORY.DAT
+   is not touched.
+7. Timing. The MAJ day byte (0x20a) must be 0 (generated schedule start), 7 (stock new season set up) or 0xf3 (season
+   over, the offseason). Any other day: status `season-under-way`.
+8. Release. Every named record of the replaced team's roster half (slots 0..39, with its season-half twin) goes to the
+   free-agent pools exactly as C69 does (create.release_slot's pool search: POOL1..POOL4 in order, a pool file of the wrong
+   size is skipped, a missing one starts from `rosters.pool_blank`, pitchers take pool slots 0..15 and batters 16..39,
+   the lowest free slot first, `write_pair`, pool years 0). If the pools cannot hold all of them: status `pool` and
+   nothing is written.
+9. Write order. New V20, then TEAMID.DAT, then the MAJ, then the pool files. A crash before the MAJ leaves the old team
+   live and at most an unreferenced V20 and a TEAMID.DAT entry. A crash between the MAJ and the pools loses the
+   released players (they stay in the unreferenced old V20) but never duplicates a player.
+10. Season year for the rookies: the byte 21 of the template team's first named record (create.year_byte), default 123.
+11. Result. `create_team(league_dir, form, seed)` returns a dict with `status` ('ok' or one of the codes above, or
+    `bad-form` for an invalid form or `no-league` for a missing or short MAJ), and on ok also `stem`, `id`, `slot`,
+    `league`. form = {'replace': (L, slot), 'name', 'abbr', 'stadium' (stem, 1..8 chars of A-Z a-z 0-9, default 'grass'),
+    'main', 'accent' (8 (r,g,b) triples each)}. The abbr must be unique among the league's teams; a name or abbr already in
+    use is `bad-form`.
+
+### Revision 2026-12-03 (K2b: roster fill and header lists corrected)
+
+Two statements of the locked contract cannot be built as written. Corrections (the Python reference
+tools/m4/create_team.py implements these; the C port matches it):
+
+- Rule 3 / 4, template. The new V20 starts from the REPLACED team's own V20 (not slot 0 of a division): all 80
+  records zeroed, then name, abbr, stadium, colours and record (0 wins, 0 losses) set per the K1 revision. Every other
+  header byte stays as copied.
+- Rule 4, fill. `team_fill.fill_image` on an all-empty image assigns ladder positions in vacancy order, which puts
+  catchers into pitcher slots 8..15. It is replaced by `fill_empty`: slots 0..15 are pitchers (position code 0), slots
+  16..39 batters. The first 10 batter codes are BATTER_LADDER = C, C, 1B, 2B, 3B, SS, LF, CF, RF, LF = (1, 1, 2, 3, 4,
+  5, 6, 7, 8, 6). The other 14 batters each take one RNG draw, code = BAT_REM[draw % 12], BAT_REM = team_fill.REM_TABLE[8:]
+  (the C20 remainder shares without the pitchers). All 14 position draws come first, then one rookie per slot in slot
+  order (rookie = RookieGen.make(code, season_year), byte 31 low nibble forced to the code); the season twin (record
+  40 + slot) is the same bytes with the season stat bytes zeroed (as team_fill.fill_image).
+- Rule 3, header lists. `rosters.repair` needs unchanged same type reserves and cannot work on a fully new roster; the
+  lists (staff, lineup, defence, bench, reserves) are built by `rosters.depth_rebuild(image)`, the AI team rebuild.
+- Rule 11, name and abbr. Duplicate check is strict over every MAJ team of both leagues, the replaced team included
+  (a form that keeps the old name or abbr is `bad-form`). Status check order: no-league, bad-form, no-team,
+  (duplicate name or abbr: bad-form), season-under-way, no-stem, no-id, pool.
+- Rule 11, optional argument `anms_dir=None` selects the face animation directory (`rookies.load_faces`).
+
+### Revision 2026-12-03 (K2c: clarifications after the K1 read)
+
+- Numbering. In the K1 and K2 revisions "rule N" means that revision's own list. K2b supersedes the K1 rule 3 text
+  "a copy of the division's slot 0 team file" and "header lists rebuilt by rosters.repair". The original rule 9 (both
+  ports) is kept as rule 12 of the K2 list. K2b supersedes rule 4 (the fill) for an all-empty image.
+- Rule 10, season year. The year byte is read with create.year_byte from the replaced team's V20 image as read from
+  disk (zero padded to 11735 B when short), BEFORE its records are zeroed. A missing or empty first record gives the
+  default 123.
+- Header bytes copied on purpose. +108 (last day aged), +109 (streak), the GM profile (+237) and the strategy bytes
+  are inherited from the replaced team. +110 is reset by depth_rebuild. Whether Start New Season resets +108 is not
+  known from the repo: open rig question for C72d.
+- Status codes. A malformed or absent `replace` pair is `bad-form`; a well formed pair that is not a maj_teams entry,
+  or whose V20 is missing, is `no-team`. TEAMID.DAT is used as is when it is 256 B (an unmapped current team is not
+  repaired); when it is missing or not 256 B a table is built with teamids.make_table(maj).
+
 ## Build plan (each a normal tiered-build-loop task with its own holdout)
 
 v1 is REPLACE A TEAM (open question 1): the user picks the team to replace, the slot and stem
