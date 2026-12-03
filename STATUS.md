@@ -44,7 +44,12 @@ Builders (GLM-Flash via Hive) and the brain/orchestrator work in per-item worktr
   new C arrays at about 2 KB.
 - C72 create a team (replace a team, 2026-12-03): C72a (Python reference `tools/m4/create_team.py`, merged 8ffa06a)
   and C72b (C port `tools/m4/create_team_c/create_team.c`, `CTEAM.EXE` built by `build_create_team.py`, byte parity
-  tests in `test_create_team_c.py`, merged 885d9a4) are done. Open: C72c (UI screen) and C72d (rig season run).
+  tests in `test_create_team_c.py`, merged 885d9a4) are done. C72c (the NEW TEAM screen: N on the team list in
+  `create.py`, `create_c/create.c` and CREATE.EXE, `/CTEAM:PATH` runs the create_team program, parity tests in
+  `test_create_newteam_c.py`, path allowlist before `system()` tested in `test_create_c_pathsafe.py`) is done on the
+  host build. Open: C72d (rig season run), which must also check one risk: on real DOS the CTEAM command tail is
+  limited to about 127 bytes and the line carries two 24 value ramps, so CREATE may report CREATE FAILED. If it does,
+  pass the ramps in an args file (a contract change).
   The contract in `notes/C72_CREATE_TEAM.md` carries revisions K1, K2, K2b, K2c.
 - The merge helper `tools/m4/keepboth.py` now refuses dict, tuple and if-chain hunks and malformed markers (merged
   c112d45, 15 tests in `test_keepboth.py`). It normalises CRLF and raises on non-UTF-8 input.
