@@ -480,3 +480,12 @@ if os.path.isdir(REAL_SNAP):
         tab = snap(d)['TEAMID.DAT']
         ids = {k: st for k, _l, _s, st in teamids.teams(maj, [tab[8 * k:8 * k + 8] for k in range(32)])}
         assert ids[7].startswith(b'clasale8') and 3 not in ids and len(ids) == 26
+
+
+@pytest.mark.parametrize('bad', [
+    {'name': 'NEW TEAM\n'}, {'abbr': 'NTM\n'}, {'stadium': 'grass\n'},
+    {'name': 'NEW\nTEAM'}, {'abbr': 'N\nM'}, {'stadium': 'gr\nss'}])
+def test_newline_in_text_fields_is_bad_form(league, bad):
+    before = snap(league)
+    assert ct.create_team(league, form(**bad), 5)['status'] == 'bad-form'
+    assert snap(league) == before
