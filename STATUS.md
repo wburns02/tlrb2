@@ -54,6 +54,11 @@ Builders (GLM-Flash via Hive) and the brain/orchestrator work in per-item worktr
   C72d result (2026-12-03): on real DOS (rig) NEW TEAM fails, the CTEAM line is 201 to 245 bytes and `system()` stops at
   123. Fix on branch `burn/c72d-args` (not merged, locked contract change): CREATE passes `@CTEAM.ARG`. Rig rerun shows
   TEAM CREATED. Also found: `dynasty_gate.py` and `web/deploy.sh` do not install CTEAM.EXE. See `notes/C72D_DOS_TAIL.md`.
+  C72e (2026-12-03, branch `burn/c72e-install`, HELD for Will: stacked on the locked contract change `burn/c72d-args`):
+  `dynasty_gate.INSTALL_EXES` and the `web/deploy.sh` loop now install CTEAM.EXE beside CREATE.EXE, with
+  `tools/m4/rig/test_install_exes.py` (red at base). Rig run from a fresh install: NEW TEAM shows TEAM CREATED and a season runs to the end (6 min), but the first run found the
+  created team 0-162 (C4 placeholder stat line, violates C11). Fixed in `create_team.py`, `create_team.c`, rebuilt `CTEAM.EXE`
+  (`statline.fill` / `sl_fill`, season twin zeroed), test `test_create_team_statline.py` red at base. Rig rerun: the created team went 81-81.
 - The merge helper `tools/m4/keepboth.py` now refuses dict, tuple and if-chain hunks and malformed markers (merged
   c112d45, 15 tests in `test_keepboth.py`). It normalises CRLF and raises on non-UTF-8 input.
 - Full suite `python3 -m pytest -q -p no:cacheprovider tools/m4` (serial, 2026-10-15 13:21 on 5ea5f49 plus this
