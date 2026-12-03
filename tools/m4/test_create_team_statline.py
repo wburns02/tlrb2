@@ -12,10 +12,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
-import create_team as ct
-import rollover
-import rookies
-import statline
+import create_team as ct  # noqa: E402
+import rollover  # noqa: E402
+import rookies  # noqa: E402
+import statline  # noqa: E402
 
 HDR, REC = ct.HEADER_LEN, ct.RECORD_LEN
 
