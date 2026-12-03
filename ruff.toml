@@ -1,0 +1,4 @@
+# Lint config. Rules are ruff's default set (E4, E7, E9, F). Existing violations are frozen as a
+# per-rule ceiling in tools/lint_baseline.json and enforced by tools/lint_ratchet.py; no autofix sweep.
+target-version = "py39"
+extend-exclude = [".claude", "ghidra_scripts"]
