@@ -4,8 +4,10 @@
  * a new player into a roster slot, writes the roster and season records of that slot
  * in place, then sets CONTROL[1] = CONTROL[0] so TONY2.BAT restarts MAIN. Screen
  * output matches the Python reference pixel for pixel.
- * usage: CREATE [/KEYS:k,k,...] [/RAW:FILE] [LEAGUE_DIR [FONT_DIR [ANMS_DIR]]]
+ * usage: CREATE [/KEYS:k,k,...] [/RAW:FILE] [/CTEAM:PATH] [LEAGUE_DIR [FONT_DIR [ANMS_DIR]]]
  * LEAGUE_DIR defaults to the current league's dir (league.h, C16.1).
+ * /CTEAM: the create_team program of NEW TEAM (C72c): CTEAM.EXE on DOS, create_team_host on
+ * the host build. CREATE runs it through system() and reads its first output line back.
  * exit 0 ok, 2 on bad usage, font failure or /RAW write failure.
  */
 #include <stdio.h>
@@ -91,6 +93,7 @@
 #define S_TRADE_TEAM 6
 #define S_TRADE_PICK 7
 #define S_TRADE_OFFER 8
+#define S_NT 9                  /* C72c: NEW TEAM (REPLACE A TEAM), after S_TRADE_OFFER */
 
 /* V20 layout: 295 byte header, then 80 records of 143 bytes; record s is the roster
  * half of slot s, record s + 40 its season half */
@@ -130,6 +133,19 @@
 #define LAST_POOL_N 128         /* rookies.LAST_NAMES count */
 #define FIRST_POOL_N 64         /* rookies.FIRST_NAMES count */
 
+/* C72c NEW TEAM (create.py NT_ROWS and friends): rows 0 NAME, 1 ABBR, 2 MAIN, 3 ACCENT, 4 STADIUM,
+ * 5 CREATE */
+#define NT_ROWS 6
+#define NT_CREATE_ROW 5
+#define NT_NAME_MAX 13
+#define NT_ABBR_MAX 3
+#define NT_MAIN_DEF 1           /* NAVY */
+#define NT_ACCENT_DEF 8         /* RED */
+#define NT_PAL_N 16             /* the palette entries */
+#define NT_STADS_MAX 32         /* at most one stadium per team (g_teams holds 32) */
+#define NT_RAMP_CHARS 80        /* 24 decimals of 0..63 with commas, 72 bytes with the NUL */
+#define NT_MSG_MAX 32           /* the longest NEW TEAM footer text is 25 chars */
+
 #ifdef __WATCOMC__
 #define FARDATA __far
 #else
@@ -137,6 +153,13 @@
 #endif
 
 #define DEF_ANMS "ANMS"
+
+/* the create_team program of NEW TEAM (/CTEAM: overrides it) */
+#ifdef __WATCOMC__
+#define DEF_CTEAM "CTEAM.EXE"
+#else
+#define DEF_CTEAM "create_team_host"
+#endif
 
 /* font glyph: assets.parse_fnt layout (MSB first, rows * ceil(bits/8) bytes) */
 typedef struct {
@@ -159,6 +182,15 @@ typedef struct {
     int16_t r[6];
 } Form;
 
+/* the NEW TEAM form (create.py st['nt']): NAME and ABBR as typed (NUL ended), the colour indexes
+ * 0..15, and the stadium list with its index. stads holds the distinct stadium stems in list order. */
+typedef struct {
+    char name[NT_NAME_MAX + 1];
+    char abbr[NT_ABBR_MAX + 1];
+    int16_t main, accent, stad, nstads;
+    char stads[NT_STADS_MAX][9];
+} NewTeam;
+
 /* the program state (create.py state dict; the image lives in g_image) */
 typedef struct {
     int16_t screen, cursor, team, slot, msg, budget;
@@ -166,6 +198,8 @@ typedef struct {
     int16_t give, get, bteam;   /* C76: slot of A given, slot of B asked for, B's team index */
     uint32_t seed;              /* C34: session auto-fill seed, 1 at start */
     Form form;
+    NewTeam nt;                 /* C72c: the NEW TEAM form */
+    char msgt[NT_MSG_MAX];      /* C72c: a text footer message (NEW TEAM, TEAM CREATED), "" when none */
 } State;
 
 /* one team of the league: lg 0..31, stem (NUL ended), display text */
@@ -209,6 +243,9 @@ static uint8_t FARDATA g_poolimg[V20_SIZE];   /* C69: the pools' image buffer */
 #define g_bimg g_poolimg
 static State g_state;
 static int g_saved;
+static char g_cteam[128];        /* C72c: /CTEAM:PATH, the create_team program */
+static long g_majlen;           /* C72c: the bytes of g_maj that load_teams read */
+static char FARDATA g_cmd[1280]; /* C72c: the CTEAM command line (about 1150 B at most) */
 
 /* stock face groups (rookies.STOCK_FACE_GROUP) for faces 0..29 */
 static const uint8_t STOCK_GRP[30] = {
@@ -238,7 +275,8 @@ static const char *BAT_LABEL[14] = { "LAST NAME", "FIRST NAME", "POSITION", "SEC
 static const char *PIT_LABEL[10] = { "LAST NAME", "FIRST NAME", "POSITION", "HANDS",
     "AGE", "CONTROL", "VELOCITY", "ENDURANCE", "FACE", "SAVE PLAYER" };
 
-static const char *FOOT_TEAM = "UP DOWN   ENTER PICK   ESC EXIT";
+static const char *FOOT_TEAM = "UP DOWN  ENTER PICK  N NEW TEAM  ESC EXIT";
+static const char *FOOT_NT = "UP DOWN LEFT RIGHT  ENTER  ESC TEAMS";
 static const char *FOOT_SLOT = "UP DOWN  ENTER NEW  C COPY  ESC TEAMS";
 static const char *FOOT_RELEASE = "Y RELEASE   N ESC BACK";
 static const char *FOOT_TRADE_TEAM = "UP DOWN   ENTER PICK   ESC BACK";
@@ -260,6 +298,29 @@ static const char *MSG_POOL[2] = { "POOL FULL", "NO RESERVE" };
 /* C76: trade messages (st->msg 6..10 index MSG_TRADE) */
 static const char *MSG_TRADE[5] = { "DECLINED: SAME TYPE ONLY", "DECLINED: UNTOUCHABLE",
     "DECLINED: NOT ENOUGH VALUE", "TRADE ACCEPTED", "TRADE FAILED" };
+
+/* C72c: the 16 colours of the two pickers (create.py PALETTE): name and 6 bit (r, g, b) */
+typedef struct {
+    const char *name;
+    uint8_t rgb[3];
+} NtColour;
+static const NtColour NT_PALETTE[NT_PAL_N] = {
+    { "BLACK", { 12, 12, 12 } }, { "NAVY", { 6, 9, 26 } }, { "ROYAL", { 8, 18, 46 } },
+    { "SKY", { 28, 44, 58 } }, { "GREEN", { 6, 32, 14 } }, { "TEAL", { 6, 34, 34 } },
+    { "PURPLE", { 28, 10, 36 } }, { "MAROON", { 30, 6, 10 } }, { "RED", { 50, 8, 10 } },
+    { "ORANGE", { 60, 26, 4 } }, { "GOLD", { 58, 46, 6 } }, { "YELLOW", { 62, 58, 12 } },
+    { "BROWN", { 28, 16, 8 } }, { "GRAY", { 30, 30, 32 } }, { "SILVER", { 46, 46, 48 } },
+    { "WHITE", { 60, 60, 60 } } };
+/* C72c: create_team status word -> the NEW TEAM footer (create.py NT_REFUSAL); any other word
+ * is CREATE FAILED */
+typedef struct {
+    const char *word;
+    const char *text;
+} NtRefusal;
+static const NtRefusal NT_REFUSAL[7] = {
+    { "bad-form", "NAME OR ABBR ALREADY USED" }, { "season-under-way", "SEASON UNDER WAY" },
+    { "no-stem", "LEAGUE FULL" }, { "no-id", "LEAGUE FULL" }, { "pool", "POOL FULL" },
+    { "no-team", "TEAM NOT FOUND" }, { "no-league", "NO LEAGUE FILE" } };
 
 /* C37: the rookie name pools (rookies.LAST_NAMES / FIRST_NAMES, identical order;
  * the pointer arrays kept out of DGROUP like the other big tables). LAST_NAMES has
@@ -314,6 +375,8 @@ static const ColDef COLS_SLOT[] = {
     { "AGE", CX(31), 4, 1 }, { "ROLE", CX(36), 5, 0 } };
 static const ColDef COLS_ONE[] = {
     { " ", CX(0), 42, 0 } };
+static const ColDef COLS_NT[] = {
+    { "FIELD", CX(0), 13, 0 }, { "VALUE", CX(14), 27, 0 } };
 
 #define NCOLS(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
@@ -686,6 +749,7 @@ static void load_teams(const char *league)
         return;
     got = (long)fread(g_maj, 1, MAJ_SIZE, f);
     fclose(f);
+    g_majlen = got;
     if (got < (long)MAJ_MIN_LEN)
         return;
     have_tab = load_table(league, tab);
@@ -1454,6 +1518,297 @@ static void adjust(State *st, int fld, int d)
     }
 }
 
+/* ---------------- C72c: NEW TEAM (REPLACE A TEAM), create.py _nt_* ---------------- */
+
+/* create.py header_stadium: V20 header bytes 19..26 of list team t, cut at the first NUL, into
+ * dst (9 bytes). The header is read alone, so the team image g_image is not touched. "" when the
+ * file is missing. */
+static void nt_header_stadium(int t, char *dst)
+{
+    uint8_t raw[27];
+    FILE *f;
+    int j;
+    const char *stem = g_teams[t].stem;
+    memset(raw, 0, sizeof raw);
+    f = v20_fopen((const uint8_t *)stem, (int)strlen(stem), "rb");
+    if (f) {
+        (void)fread(raw, 1, sizeof raw, f);
+        fclose(f);
+    }
+    for (j = 0; j < 8 && raw[19 + j]; j++)
+        dst[j] = (char)raw[19 + j];
+    dst[j] = 0;
+}
+
+/* 1 when s is 1..8 chars of A-Z, a-z, 0-9 (create.py STADIUM_RE / STEM_CHARS) */
+static int nt_stad_ok(const char *s)
+{
+    size_t n = strlen(s), j;
+    if (n < 1 || n > 8)
+        return 0;
+    for (j = 0; j < n; j++) {
+        char c = s[j];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
+            return 0;
+    }
+    return 1;
+}
+
+/* create.py nt_stadiums: the distinct valid stadium stems of the teams in list order (exact case,
+ * so "Grass" and "grass" are two entries), or "grass" alone when there are none */
+static void nt_stadiums(State *st)
+{
+    char s[9];
+    int t, k, n = 0;
+    for (t = 0; t < g_nteams; t++) {
+        nt_header_stadium(t, s);
+        if (!nt_stad_ok(s))
+            continue;
+        for (k = 0; k < n; k++)
+            if (strcmp(st->nt.stads[k], s) == 0)
+                break;
+        if (k == n) {
+            strcpy(st->nt.stads[n], s);
+            n++;
+        }
+    }
+    if (n == 0) {
+        strcpy(st->nt.stads[0], "grass");
+        n = 1;
+    }
+    st->nt.nstads = (int16_t)n;
+}
+
+/* create.py nt_open: N on the team list opens the form for the highlighted team (the one that
+ * will be replaced). The stadium is the team's own stem when the list has it, else index 0. */
+static void nt_open(State *st)
+{
+    char own[9];
+    int k;
+    st->team = st->cursor;
+    nt_stadiums(st);
+    nt_header_stadium(st->team, own);
+    st->nt.stad = 0;
+    for (k = 0; k < st->nt.nstads; k++) {
+        if (strcmp(st->nt.stads[k], own) == 0) {
+            st->nt.stad = (int16_t)k;
+            break;
+        }
+    }
+    st->nt.name[0] = 0;
+    st->nt.abbr[0] = 0;
+    st->nt.main = NT_MAIN_DEF;
+    st->nt.accent = NT_ACCENT_DEF;
+    st->screen = S_NT;
+    st->cursor = 0;
+}
+
+/* create.py _nt_type for one text field: BACKSPACE drops the last char; a letter (either case)
+ * appends its upper case while the field has room. Only the NAME field also takes a space (not as
+ * the first char) and '.'. Any other key leaves the text as it is. */
+static void nt_type(char *text, int mx, int32_t key, int name_row)
+{
+    size_t len = strlen(text);
+    char ch = 0;
+    if (key == KEY_BACK) {
+        if (len > 0)
+            text[len - 1] = 0;
+        return;
+    }
+    if ((int)len >= mx)
+        return;
+    if (key >= 'a' && key <= 'z')
+        ch = (char)(key - 32);
+    else if (key >= 'A' && key <= 'Z')
+        ch = (char)key;
+    else if (name_row && key == ' ' && len > 0)
+        ch = ' ';
+    else if (name_row && key == '.')
+        ch = '.';
+    if (ch) {
+        text[len] = ch;
+        text[len + 1] = 0;
+    }
+}
+
+/* create.py ramp(index) written as the 24 decimals of create_team's MAIN / ACCENT argument: shade
+ * k = 0..7, each channel min(63, v * (16 - 2k) // 8), light to dark, comma separated, no spaces */
+static void nt_ramp_text(int index, char *dst)
+{
+    int k, c, v, n = 0;
+    dst[0] = 0;
+    for (k = 0; k < 8; k++) {
+        for (c = 0; c < 3; c++) {
+            v = NT_PALETTE[index].rgb[c] * (16 - 2 * k) / 8;
+            if (v > 63)
+                v = 63;
+            if (n > 0)
+                dst[n++] = ',';
+            n += sprintf(dst + n, "%d", v);
+        }
+    }
+}
+
+/* 1 when the NUL ended strings a and b are equal, ASCII case ignored */
+static int nt_same_stem(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (ascii_up((uint8_t)*a) != ascii_up((uint8_t)*b))
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+/* create.py _nt_target: the (L, slot) of list team t. It is the teamids walk of the league's first
+ * MAJ (g_maj, the bytes load_teams read) and the entry whose stem equals the team's stem. 0 when
+ * there is none. */
+static int nt_target(int t, int *L, int *slot)
+{
+    TiTeam tm[TI_MAX_TEAMS];
+    char s[9];
+    int n, i, j;
+    n = ti_maj_teams(g_maj, g_majlen, tm);
+    for (i = 0; i < n; i++) {
+        for (j = 0; j < 8 && tm[i].stem[j]; j++)
+            s[j] = (char)tm[i].stem[j];
+        s[j] = 0;
+        if (nt_same_stem(s, g_teams[t].stem)) {
+            *L = tm[i].L;
+            *slot = tm[i].slot;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* the NEW TEAM footer for a create_team status word, NULL for a word NT_REFUSAL does not list */
+static const char *nt_refusal(const char *word)
+{
+    size_t i;
+    for (i = 0; i < NCOLS(NT_REFUSAL); i++)
+        if (strcmp(word, NT_REFUSAL[i].word) == 0)
+            return NT_REFUSAL[i].text;
+    return NULL;
+}
+
+/* create.py _nt_create (requirement 7). The name and abbr checks and the target lookup come first
+ * and write nothing. Then the session seed takes one LCG step and CTEAM runs as the shell line
+ * PATH LEAGUE SEED L SLOT "NAME" "ABBR" STADIUM MAIN ACCENT ANMS > LEAGUE\CTEAM.OUT. The first line
+ * of that file is the answer: "ok STEM ID SLOT LEAGUE" or a status word. The file is removed on
+ * every path. A refusal keeps the form; ok reloads the team list and lands on the new team's slots. */
+static void nt_create(State *st)
+{
+    NewTeam *nt = &st->nt;
+    char outp[300], line[160], mainr[NT_RAMP_CHARS], accr[NT_RAMP_CHARS], s[9];
+    const char *p, *text;
+    int L = 0, slot = 0, i, n, idx;
+    FILE *f;
+
+    i = 0;
+    while (nt->name[i] == ' ')
+        i++;
+    if (nt->name[i] == 0) {
+        strcpy(st->msgt, "TYPE A TEAM NAME");
+        return;
+    }
+    if (strlen(nt->abbr) < 2) {
+        strcpy(st->msgt, "ABBR NEEDS 2 OR 3 LETTERS");
+        return;
+    }
+    if (!nt_target(st->team, &L, &slot)) {
+        strcpy(st->msgt, "TEAM NOT FOUND");
+        return;
+    }
+    st->seed = (st->seed * 1103515245u + 12345u) % 0x80000000u;
+    nt_ramp_text(nt->main, mainr);
+    nt_ramp_text(nt->accent, accr);
+    path_join(outp, g_lgdir, "CTEAM.OUT");
+    remove(outp);               /* a stale answer from an earlier run must not be read */
+    sprintf(g_cmd, "%s %s %lu %d %d \"%s\" \"%s\" %s %s %s %s > %s", g_cteam, g_lgdir,
+            (unsigned long)st->seed, L, slot, nt->name, nt->abbr,
+            nt->stads[nt->stad], mainr, accr, g_anms, outp);
+    (void)system(g_cmd);
+    line[0] = 0;
+    f = fopen(outp, "rb");
+    if (f) {
+        if (fgets(line, sizeof line, f) == NULL)
+            line[0] = 0;
+        fclose(f);
+    }
+    remove(outp);
+    n = (int)strlen(line);
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+        line[--n] = 0;
+
+    if (strncmp(line, "ok ", 3) != 0) {
+        text = nt_refusal(line);
+        strcpy(st->msgt, text != NULL ? text : "CREATE FAILED");
+        return;
+    }
+    p = line + 3;
+    n = 0;
+    while (p[n] && p[n] != ' ' && n < 8) {
+        s[n] = p[n];
+        n++;
+    }
+    s[n] = 0;
+    if (n == 0 || (p[n] != 0 && p[n] != ' ')) {
+        strcpy(st->msgt, "CREATE FAILED");
+        return;
+    }
+    load_teams(g_lgdir);
+    strcpy(st->msgt, "TEAM CREATED");
+    idx = -1;
+    for (i = 0; i < g_nteams && idx < 0; i++)
+        if (nt_same_stem(g_teams[i].stem, s))
+            idx = i;
+    if (idx < 0) {              /* not expected: the new team is on disk and in the MAJ */
+        st->screen = S_TEAM;
+        st->cursor = 0;
+        return;
+    }
+    st->team = (int16_t)idx;
+    read_image(idx);
+    st->screen = S_SLOT;
+    st->cursor = 0;
+}
+
+/* create.py _step_nt (requirement 6): UP / DOWN move one row, no wrap; ENTER moves down on rows
+ * 0..4 and runs CREATE on row 5; LEFT / RIGHT cycle the colour (rows 2, 3) or the stadium (row 4);
+ * typing reaches NAME (row 0) and ABBR (row 1) only. ESC returns to the team list on the team. */
+static int step_nt(State *st, int32_t key)
+{
+    NewTeam *nt = &st->nt;
+    int cur = st->cursor, d;
+    if (key == KEY_ESC) {
+        st->screen = S_TEAM;
+        st->cursor = st->team;
+    } else if (key == KEY_UP || key == KEY_DOWN) {
+        st->cursor = (int16_t)list_key(cur, key, NT_ROWS);
+    } else if (key == KEY_ENTER) {
+        if (cur == NT_CREATE_ROW)
+            nt_create(st);
+        else
+            st->cursor = (int16_t)(cur + 1);
+    } else if (cur == 0) {
+        nt_type(nt->name, NT_NAME_MAX, key, 1);
+    } else if (cur == 1) {
+        nt_type(nt->abbr, NT_ABBR_MAX, key, 0);
+    } else if ((cur == 2 || cur == 3) && (key == KEY_LEFT || key == KEY_RIGHT)) {
+        d = key == KEY_LEFT ? -1 : 1;
+        if (cur == 2)
+            nt->main = (int16_t)((nt->main + d + NT_PAL_N) % NT_PAL_N);
+        else
+            nt->accent = (int16_t)((nt->accent + d + NT_PAL_N) % NT_PAL_N);
+    } else if (cur == 4 && (key == KEY_LEFT || key == KEY_RIGHT)) {
+        d = key == KEY_LEFT ? -1 : 1;
+        nt->stad = (int16_t)((nt->stad + d + nt->nstads) % nt->nstads);
+    }
+    return 0;
+}
+
 static int step_team(State *st, int32_t key)
 {
     if (key == KEY_ESC)
@@ -1463,6 +1818,10 @@ static int step_team(State *st, int32_t key)
         read_image(st->team);
         st->screen = S_SLOT;
         st->cursor = 0;
+        return 0;
+    }
+    if ((key == 78 || key == 110) && g_nteams) {    /* C72c: N opens NEW TEAM for the team */
+        nt_open(st);
         return 0;
     }
     st->cursor = (int16_t)list_key(st->cursor, key, g_nteams);
