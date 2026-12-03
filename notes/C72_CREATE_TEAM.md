@@ -1,6 +1,7 @@
 # C72. Create a team: design and locked contract (2026-10-15)
 
-Status: design only. Nothing here is built. Section "Contract" is locked: the build tasks
+Status (2026-12-03): C72a (Python reference) and C72b (C port, CTEAM.EXE) are built and merged; C72c (UI) and
+C72d (rig season run) are open. Section "Contract" is locked: the build tasks
 (C72a to C72d) paste their slice of it verbatim and may not change it without a new
 dated revision of this file.
 
