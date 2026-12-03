@@ -2176,7 +2176,10 @@ static int step(State *st, int32_t key)
 {
     st->msg = 0;
     st->msgn = 0;
+    st->msgt[0] = 0;
     switch (st->screen) {
+    case S_NT:
+        return step_nt(st, key);
     case S_TEAM:
         return step_team(st, key);
     case S_SLOT:
@@ -2259,6 +2262,14 @@ static void list_view(const State *st, ListView *lv)
         lv->nrows = 2;
         lv->hl = 0;
         break;
+    case S_NT:
+        strcpy(lv->title, "NEW TEAM: ");
+        strcat(lv->title, g_teams[st->team].disp);
+        lv->cols = COLS_NT;
+        lv->ncols = NCOLS(COLS_NT);
+        lv->footer = FOOT_NT;
+        lv->nrows = NT_ROWS;
+        break;
     case S_CONFIRM:
         strcpy(lv->title, "REPLACE PLAYER");
         lv->cols = COLS_ONE;
@@ -2335,6 +2346,45 @@ static void list_cells(const State *st, int i, char cells[5][SLEN])
             strcpy(cells[0], "GET  ");
         }
         strcat(cells[0], nm);
+        break;
+    }
+    case S_NT: {
+        const NewTeam *nt = &st->nt;
+        const char *f;
+        int k;
+        switch (i) {
+        case 0:
+            strcpy(cells[0], "NAME");
+            strcpy(cells[1], nt->name);
+            if (st->cursor == 0 && strlen(nt->name) < NT_NAME_MAX)
+                strcat(cells[1], CURSOR);
+            break;
+        case 1:
+            strcpy(cells[0], "ABBR");
+            strcpy(cells[1], nt->abbr);
+            if (st->cursor == 1 && strlen(nt->abbr) < NT_ABBR_MAX)
+                strcat(cells[1], CURSOR);
+            break;
+        case 2:
+            strcpy(cells[0], "MAIN COLOR");
+            strcpy(cells[1], NT_PALETTE[nt->main].name);
+            break;
+        case 3:
+            strcpy(cells[0], "ACCENT COLOR");
+            strcpy(cells[1], NT_PALETTE[nt->accent].name);
+            break;
+        case 4:
+            strcpy(cells[0], "STADIUM");
+            f = nt->stads[nt->stad];
+            for (k = 0; f[k] && k < 8; k++)
+                cells[1][k] = (char)((f[k] >= 'a' && f[k] <= 'z') ? f[k] - 32 : f[k]);
+            cells[1][k] = 0;
+            break;
+        default:
+            strcpy(cells[0], "CREATE");
+            strcpy(cells[1], "PRESS ENTER");
+            break;
+        }
         break;
     }
     case S_CONFIRM:
@@ -2558,6 +2608,8 @@ static void render(const State *st)
             strcpy(msgbuf, MSG_POOL[st->msg - 3]);
         lv.footer = msgbuf;
     }
+    if (st->msgt[0] && (st->screen == S_NT || st->screen == S_SLOT))
+        lv.footer = st->msgt;   /* C72c: NEW TEAM refusals and TEAM CREATED */
     draw_list(st, &lv);
 }
 
@@ -2806,7 +2858,7 @@ static const uint8_t *arg_switch(const uint8_t *a, const char *name)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: CREATE [/KEYS:k,k,...] [/RAW:FILE] "
+    fprintf(stderr, "usage: CREATE [/KEYS:k,k,...] [/RAW:FILE] [/CTEAM:PATH] "
             "[LEAGUE_DIR [FONT_DIR [ANMS_DIR]]]\n");
     return 2;
 }
@@ -2935,6 +2987,8 @@ int main(int argc, char **argv)
     const uint8_t *keys = NULL, *raw_path = NULL;
     int have_fonts, raw_mode = 0, i, npos = 0;
 
+    strcpy(g_cteam, DEF_CTEAM);
+
 #ifdef __WATCOMC__
     _harderr(_hard_err_handler);
 #endif
@@ -2946,6 +3000,10 @@ int main(int argc, char **argv)
         } else if ((v = arg_switch((const uint8_t *)argv[i], "raw")) != NULL) {
             raw_path = v;
             raw_mode = 1;
+        } else if ((v = arg_switch((const uint8_t *)argv[i], "cteam")) != NULL) {
+            if (strlen((const char *)v) >= sizeof g_cteam)
+                return usage();
+            strcpy(g_cteam, (const char *)v);
         } else if (argv[i][0] == '/' && !(DIR_SEP == '/' && strchr(argv[i] + 1, '/')
                                           != NULL)) {
             return usage();

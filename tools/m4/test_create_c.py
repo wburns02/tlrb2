@@ -60,8 +60,21 @@ def toks(seq):
     return ','.join(out)
 
 
+CTEAM_HOST = os.path.join(os.path.dirname(HOST), '..', 'create_team_c', 'create_team_host')
+
+
+def cteam_host():
+    """C72c: the host create_team program that NEW TEAM CREATE runs (built once, on first use)."""
+    if not os.path.exists(CTEAM_HOST):
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(CTEAM_HOST),
+                                                     'build_create_team.py'), '--host-only'],
+                       check=True)
+    return os.path.abspath(CTEAM_HOST)
+
+
 def run_host(cwd, league, raw, keys, anms, font_dir=FILES):
-    argv = [HOST]
+    # C72c: random key walks can reach a real NEW TEAM CREATE, so every run names the program
+    argv = [HOST, '/CTEAM:' + cteam_host()]
     if keys:
         argv.append('/KEYS:' + toks(keys))
     argv.append('/RAW:' + raw)
