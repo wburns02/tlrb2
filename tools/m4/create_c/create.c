@@ -1693,6 +1693,16 @@ static const char *nt_refusal(const char *word)
     return NULL;
 }
 
+/* A path that reaches the shell line below must hold no shell metacharacter, no quote and no control
+ * character: the line is not quoted for these, and DOS COMMAND.COM has no safe quoting for them. */
+static int nt_path_safe(const char *p)
+{
+    for (; *p; p++)
+        if ((unsigned char)*p < 32 || strchr("&|<>^%\"", *p) != NULL)
+            return 0;
+    return 1;
+}
+
 /* create.py _nt_create (requirement 7). The name and abbr checks and the target lookup come first
  * and write nothing. Then the session seed takes one LCG step and CTEAM runs as the shell line
  * PATH LEAGUE SEED L SLOT "NAME" "ABBR" STADIUM MAIN ACCENT ANMS > LEAGUE\CTEAM.OUT. The first line
@@ -1719,6 +1729,10 @@ static void nt_create(State *st)
     }
     if (!nt_target(st->team, &L, &slot)) {
         strcpy(st->msgt, "TEAM NOT FOUND");
+        return;
+    }
+    if (!nt_path_safe(g_cteam) || !nt_path_safe(g_lgdir) || !nt_path_safe(g_anms)) {
+        strcpy(st->msgt, "CREATE FAILED");
         return;
     }
     st->seed = (st->seed * 1103515245u + 12345u) % 0x80000000u;
