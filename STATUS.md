@@ -51,6 +51,9 @@ Builders (GLM-Flash via Hive) and the brain/orchestrator work in per-item worktr
   limited to about 127 bytes and the line carries two 24 value ramps, so CREATE may report CREATE FAILED. If it does,
   pass the ramps in an args file (a contract change).
   The contract in `notes/C72_CREATE_TEAM.md` carries revisions K1, K2, K2b, K2c.
+  C72d result (2026-12-03): on real DOS (rig) NEW TEAM fails, the CTEAM line is 201 to 245 bytes and `system()` stops at
+  123. Fix on branch `burn/c72d-args` (not merged, locked contract change): CREATE passes `@CTEAM.ARG`. Rig rerun shows
+  TEAM CREATED. Also found: `dynasty_gate.py` and `web/deploy.sh` do not install CTEAM.EXE. See `notes/C72D_DOS_TAIL.md`.
 - The merge helper `tools/m4/keepboth.py` now refuses dict, tuple and if-chain hunks and malformed markers (merged
   c112d45, 15 tests in `test_keepboth.py`). It normalises CRLF and raises on non-UTF-8 input.
 - Full suite `python3 -m pytest -q -p no:cacheprovider tools/m4` (serial, 2026-10-15 13:21 on 5ea5f49 plus this

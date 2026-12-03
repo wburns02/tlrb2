@@ -144,6 +144,13 @@
 #define NT_PAL_N 16             /* the palette entries */
 #define NT_STADS_MAX 32         /* at most one stadium per team (g_teams holds 32) */
 #define NT_RAMP_CHARS 80        /* 24 decimals of 0..63 with commas, 72 bytes with the NUL */
+#ifndef NT_CMD_MAX
+#ifdef __WATCOMC__
+#define NT_CMD_MAX 123          /* C72d: the longest line system() runs on real DOS (measured on the rig) */
+#else
+#define NT_CMD_MAX 1000
+#endif
+#endif
 #define NT_MSG_MAX 32           /* the longest NEW TEAM footer text is 25 chars */
 
 #ifdef __WATCOMC__
@@ -245,7 +252,7 @@ static State g_state;
 static int g_saved;
 static char g_cteam[128];        /* C72c: /CTEAM:PATH, the create_team program */
 static long g_majlen;           /* C72c: the bytes of g_maj that load_teams read */
-static char FARDATA g_cmd[1280]; /* C72c: the CTEAM command line (about 1150 B at most) */
+static char FARDATA g_cmd[1280]; /* C72c: the CTEAM command line (C72d: "CTEAM @ARGFILE > OUT") */
 
 /* stock face groups (rookies.STOCK_FACE_GROUP) for faces 0..29 */
 static const uint8_t STOCK_GRP[30] = {
@@ -1706,15 +1713,25 @@ static int nt_path_safe(const char *p)
     return 1;
 }
 
+/* 1 when the string holds a control character (an argument line of the CTEAM.ARG file would split) */
+static int nt_has_ctl(const char *p)
+{
+    for (; *p; p++)
+        if ((unsigned char)*p < 32 || *p == 127)
+            return 1;
+    return 0;
+}
+
 /* create.py _nt_create (requirement 7). The name and abbr checks and the target lookup come first
- * and write nothing. Then the session seed takes one LCG step and CTEAM runs as the shell line
- * PATH LEAGUE SEED L SLOT "NAME" "ABBR" STADIUM MAIN ACCENT ANMS > LEAGUE\CTEAM.OUT. The first line
- * of that file is the answer: "ok STEM ID SLOT LEAGUE" or a status word. The file is removed on
- * every path. A refusal keeps the form; ok reloads the team list and lands on the new team's slots. */
+ * and write nothing. Then the session seed takes one LCG step, LEAGUE\CTEAM.ARG gets the arguments
+ * (LEAGUE SEED L SLOT NAME ABBR STADIUM MAIN ACCENT ANMS, one per line) and CTEAM runs as the shell
+ * line CTEAM @LEAGUE\CTEAM.ARG > LEAGUE\CTEAM.OUT (C72d: the old one line form was over 200 bytes and
+ * real DOS refuses a line over about 123). The first line of the OUT file is the answer: "ok STEM ID SLOT LEAGUE" or a status word. The file is removed on
+ * every path, and so is the ARG file. A refusal keeps the form; ok reloads the team list and lands on the new team's slots. */
 static void nt_create(State *st)
 {
     NewTeam *nt = &st->nt;
-    char outp[300], line[160], mainr[NT_RAMP_CHARS], accr[NT_RAMP_CHARS], s[9];
+    char outp[300], argp[300], line[160], mainr[NT_RAMP_CHARS], accr[NT_RAMP_CHARS], s[9];
     const char *p, *text;
     int L = 0, slot = 0, i, n, idx;
     FILE *f;
@@ -1742,11 +1759,33 @@ static void nt_create(State *st)
     nt_ramp_text(nt->main, mainr);
     nt_ramp_text(nt->accent, accr);
     path_join(outp, g_lgdir, "CTEAM.OUT");
+    path_join(argp, g_lgdir, "CTEAM.ARG");
     remove(outp);               /* a stale answer from an earlier run must not be read */
-    sprintf(g_cmd, "%s %s %lu %d %d \"%s\" \"%s\" %s %s %s %s > %s", g_cteam, g_lgdir,
-            (unsigned long)st->seed, L, slot, nt->name, nt->abbr,
-            nt->stads[nt->stad], mainr, accr, g_anms, outp);
+    remove(argp);
+    /* C72d: real DOS fails system() above about 123 bytes and the nine arguments are over 200, so
+     * CTEAM takes one argument, @ARGFILE, and the file holds the arguments one per line. A control
+     * character in an argument would split it, so it is refused like an unsafe path. */
+    sprintf(g_cmd, "%s @%s > %s", g_cteam, argp, outp);
+    if (strlen(g_cmd) > NT_CMD_MAX || nt_has_ctl(nt->name) || nt_has_ctl(nt->abbr) ||
+        nt_has_ctl(nt->stads[nt->stad])) {
+        strcpy(st->msgt, "CREATE FAILED");
+        return;
+    }
+    f = fopen(argp, "wb");
+    if (f == NULL) {
+        strcpy(st->msgt, "CREATE FAILED");
+        return;
+    }
+    fprintf(f, "%s\n%lu\n%d\n%d\n%s\n%s\n%s\n%s\n%s\n%s\n", g_lgdir, (unsigned long)st->seed, L,
+            slot, nt->name, nt->abbr, nt->stads[nt->stad], mainr, accr, g_anms);
+    i = ferror(f);
+    if (fclose(f) != 0 || i) {
+        remove(argp);
+        strcpy(st->msgt, "CREATE FAILED");
+        return;
+    }
     (void)system(g_cmd);
+    remove(argp);
     line[0] = 0;
     f = fopen(outp, "rb");
     if (f) {

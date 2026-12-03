@@ -924,7 +924,51 @@ done:
 static void ct_usage(void)
 {
     fprintf(stderr, "usage: create_team_host LEAGUE_DIR SEED L SLOT NAME ABBR STADIUM "
-                    "MAIN ACCENT [ANMS_DIR]\n");
+                    "MAIN ACCENT [ANMS_DIR]\n"
+                    "   or: create_team_host @ARGFILE (the arguments one per line)\n");
+}
+
+/* C72d: real DOS caps a command line at about 123 bytes through system(), and the full argument
+ * list is over 200 (two 24 value ramps), so CREATE passes the arguments in a file: "@PATH" is the
+ * only argument and each line of the file is one argument (the list above, LF or CRLF ended).
+ * Returns the argc (the program name is argument 0), or -1 on a read error, a file over
+ * CT_ARGS_BYTES, or more than CT_ARGS_MAX arguments. */
+#define CT_ARGS_BYTES 1024
+#define CT_ARGS_MAX 12
+static char ct_argbuf[CT_ARGS_BYTES + 1];
+static char *ct_argvec[CT_ARGS_MAX + 1];
+
+static int ct_load_args(const char *path)
+{
+    FILE *fh = fopen(path, "rb");
+    size_t n, i, start = 0;
+    int argc = 1;
+
+    if (fh == NULL)
+        return -1;
+    n = fread(ct_argbuf, 1, CT_ARGS_BYTES + 1, fh);
+    fclose(fh);
+    if (n > CT_ARGS_BYTES)
+        return -1;
+    ct_argvec[0] = (char *)"create_team";
+    for (i = 0; i < n; i++) {
+        if (ct_argbuf[i] != '\n')
+            continue;
+        if (argc >= CT_ARGS_MAX)
+            return -1;
+        ct_argbuf[i] = 0;
+        if (i > start && ct_argbuf[i - 1] == '\r')
+            ct_argbuf[i - 1] = 0;
+        ct_argvec[argc++] = ct_argbuf + start;
+        start = i + 1;
+    }
+    if (start < n) {            /* a last line without a line end */
+        if (argc >= CT_ARGS_MAX)
+            return -1;
+        ct_argbuf[n] = 0;
+        ct_argvec[argc++] = ct_argbuf + start;
+    }
+    return argc;
 }
 
 int main(int argc, char **argv)
@@ -935,6 +979,10 @@ int main(int argc, char **argv)
     const char *anms = NULL;
     int st;
 
+    if (argc == 2 && argv[1][0] == '@') {
+        argc = ct_load_args(argv[1] + 1);
+        argv = ct_argvec;
+    }
     if (argc != 10 && argc != 11) {
         ct_usage();
         return 2;
