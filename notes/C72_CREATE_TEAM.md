@@ -147,6 +147,21 @@ tools/m4/create_team.py implements these; the C port matches it):
   (duplicate name or abbr: bad-form), season-under-way, no-stem, no-id, pool.
 - Rule 11, optional argument `anms_dir=None` selects the face animation directory (`rookies.load_faces`).
 
+### Revision 2026-12-03 (K2c: clarifications after the K1 read)
+
+- Numbering. In the K1 and K2 revisions "rule N" means that revision's own list. K2b supersedes the K1 rule 3 text
+  "a copy of the division's slot 0 team file" and "header lists rebuilt by rosters.repair". The original rule 9 (both
+  ports) is kept as rule 12 of the K2 list. K2b supersedes rule 4 (the fill) for an all-empty image.
+- Rule 10, season year. The year byte is read with create.year_byte from the replaced team's V20 image as read from
+  disk (zero padded to 11735 B when short), BEFORE its records are zeroed. A missing or empty first record gives the
+  default 123.
+- Header bytes copied on purpose. +108 (last day aged), +109 (streak), the GM profile (+237) and the strategy bytes
+  are inherited from the replaced team. +110 is reset by depth_rebuild. Whether Start New Season resets +108 is not
+  known from the repo: open rig question for C72d.
+- Status codes. A malformed or absent `replace` pair is `bad-form`; a well formed pair that is not a maj_teams entry,
+  or whose V20 is missing, is `no-team`. TEAMID.DAT is used as is when it is 256 B (an unmapped current team is not
+  repaired); when it is missing or not 256 B a table is built with teamids.make_table(maj).
+
 ## Build plan (each a normal tiered-build-loop task with its own holdout)
 
 v1 is REPLACE A TEAM (open question 1): the user picks the team to replace, the slot and stem
