@@ -1136,7 +1136,7 @@ def test_every_key_on_every_screen(tmp_path):
         for k in ALL_KEYS:
             st2, ex = cr.step(s, k, ctx)
             assert isinstance(ex, bool)
-            assert st2['screen'] in range(9)
+            assert st2['screen'] in range(10)
 
 
 # ---------------------------------------------------------------- render
@@ -2468,7 +2468,7 @@ def test_c76_pname_strip_matches_rosters_pname():
 
 def test_c76_every_key_on_every_screen(tmp_path):
     """The all-keys walk of test_every_key_on_every_screen with the three trade screens
-    added: every state stays on a known screen (0..8)."""
+    added: every state stays on a known screen (0..9, S_NT included)."""
     lg = std_league(str(tmp_path / 'L'))
     ctx = ctx_for(lg, make_anms(str(tmp_path / 'A')))
     starts = [cr.start_state(), to_slot(ctx, 0), walk(ctx, slot_keys(17) + [T_KEY])[0],
@@ -2481,7 +2481,7 @@ def test_c76_every_key_on_every_screen(tmp_path):
         for k in ALL_KEYS:
             st2, ex = cr.step(s, k, ctx)
             assert isinstance(ex, bool)
-            assert st2['screen'] in range(9)
+            assert st2['screen'] in range(10)
             seen.add(st2['screen'])
     assert {cr.S_TRADE_TEAM, cr.S_TRADE_PICK, cr.S_TRADE_OFFER} <= seen
 
