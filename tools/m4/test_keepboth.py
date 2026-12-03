@@ -114,3 +114,23 @@ def test_no_args_usage_exit_nonzero():
     p = subprocess.run([sys.executable, SCRIPT], capture_output=True,
                        text=True)
     assert p.returncode != 0
+
+
+def test_diff3_unlabeled_base_marker_refuses(tmp_path):
+    text = "<<<<<<< HEAD\nours\n|||||||\nold\n=======\ntheirs\n>>>>>>> b\n"
+    p, f = run(tmp_path, text)
+    assert p.returncode != 0 and f.read_text() == text
+
+
+def test_long_marker_variants_refuse(tmp_path):
+    for text in ("<<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> b\n",
+                 "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>>> b\n",
+                 "<<<<<<< HEAD\nours\n||||||||\nold\n=======\ntheirs\n>>>>>>> b\n"):
+        p, f = run(tmp_path, text)
+        assert p.returncode != 0 and f.read_text() == text, text
+
+
+def test_unlabeled_open_marker_refuses(tmp_path):
+    text = "<<<<<<<\nours\n=======\ntheirs\n>>>>>>> b\n"
+    p, f = run(tmp_path, text)
+    assert p.returncode != 0 and f.read_text() == text

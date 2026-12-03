@@ -38,9 +38,13 @@ def main(argv):
     except OSError as e:
         print("keepboth: %s" % e, file=sys.stderr)
         return 2
-    if re.search(r"^\|\|\|\|\|\|\| ", s, re.M):
+    if re.search(r"^\|{7}", s, re.M):
         print("keepboth: refusing, diff3 conflict markers; read it by hand",
               file=sys.stderr)
+        return 1
+    if re.search(r"^(<{8,}|={8,}|>{8,})", s, re.M):
+        print("keepboth: refusing, unusual conflict marker length; "
+              "read it by hand", file=sys.stderr)
         return 1
     blocks = list(BLOCK.finditer(s))
     opens = len(re.findall(r"^<<<<<<< ", s, re.M))
