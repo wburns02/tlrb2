@@ -1691,7 +1691,7 @@ def test_c63_home_end_parity(tmp_path):
     assert check(hub, tmp_path, 'c63_menu_home', [HOME]) == \
         check(hub, tmp_path, 'c63_menu_plain', ())
     assert check(hub, tmp_path, 'c63_menu_end', [END]) == \
-        check(hub, tmp_path, 'c63_menu_down11', [DOWN] * 11)
+        check(hub, tmp_path, 'c63_menu_down_last', [DOWN] * (len(dynview.MENU_ROWS) - 1))
 
 # ---------------------------------------------------------------- C64 WORLD SERIES row cursor
 SERIES_LEAGUE_MS = [(3, 5 * 256 + 3, 192, 5 * 256 + 3),          # game 1: BOS at ATL, 5-3
