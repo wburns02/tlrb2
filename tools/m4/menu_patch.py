@@ -53,7 +53,7 @@ right the game's cursor sprite wraps a few pixels onto the next row's left edge 
 PLAYOFFS (2026-10-14, C23): BACK 3000:97e6 (overlay 3953:02b6, stock 265 B) runs when the MAJ day (0x20a) equals
 0x216, 0x217 or 0x218 (postseason start and each round boundary). Stock it removes TEAMS\\<dir>\\PLAYOFFS.AL and .NL,
 so only the last round's games (the World Series) survive to the roll. The 'playoffs' job rewrites the function in
-place: one pass per league file (DS string 0x21fa "\playoffs.al", then + 0x17 = 0x2211 "\playoffs.nl", the pass
+place: one pass per league file (DS string 0x21fa "\\playoffs.al", then + 0x17 = 0x2211 "\\playoffs.nl", the pass
 counter at bp-6) and, where the stock removed an existing file, a near call to a helper that renames it to the
 first free PLAYOFFS.A1..A4 (N1..N4) with INT 21h 56h (copy of the path at bp-0x23) and deletes it only when all four
 are taken. The helper sits in the freed second block between the 13 overlay fixup words, which keep their bytes
