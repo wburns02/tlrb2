@@ -34,9 +34,12 @@ Builders (GLM-Flash via Hive) and the brain/orchestrator work in per-item worktr
   `tools/m4/holdout/`.
 
 ## Known broken or rough
-- No lint or typecheck config; ruff reports about 356 errors in tools/m4 and about 755 across tools and web (mostly
-  F405, E402, E702, F401, E741). Not enforced anywhere.
-- `tools/m4/menu_patch.py:56` emits a SyntaxWarning (invalid escape) on import. Harmless, pre-existing.
+- Lint: `ruff.toml` (ruff default rules) plus a ratchet. `python3 tools/lint_ratchet.py` freezes the per-rule error
+  counts in `tools/lint_baseline.json` (826 errors across tools and web, ruff 0.14.14: E702, E701, E402, F405, F401,
+  E741 lead) and fails when any rule's count rises or a new rule appears. After fixing violations, lower the ceiling
+  with `--update` (it refuses to raise). Not wired into CI or a hook; `tools/m4/test_lint_ratchet.py` covers it. No
+  typecheck config.
+- Fixed 2026-12-03: the `tools/m4/menu_patch.py` SyntaxWarning (invalid escape in the module docstring).
 - DOS far-data budget: a 59 KB array broke DOS parity while the host build passed (240-entry cap passes). Specs now cap
   new C arrays at about 2 KB.
 - C72 create a team (replace a team, 2026-12-03): C72a (Python reference `tools/m4/create_team.py`, merged 8ffa06a)
