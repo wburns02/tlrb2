@@ -1,13 +1,16 @@
-"""C72c: NEW TEAM CREATE refuses a program, league or anms path that holds a shell metacharacter.
+"""C72c: NEW TEAM CREATE runs CTEAM only for a program path made of allowlisted characters.
 
-Positive control: on the commit before nt_path_safe (f8ff8c3 / a4edcaf create.c) the shell line runs
-`X&touch PWNED`, so test_cteam_path_with_ampersand_is_not_run fails on the PWNED existence assert.
+Positive control: with nt_path_safe removed (or a denylist of & | < > only) the shell line runs the
+injected `touch PWNED` and every case below fails on the PWNED existence assert.
 """
 import os
 import subprocess
 import tempfile
 
+import pytest
+
 import test_create_c as t
+from m4.test_create import need_fonts
 
 
 def _walk_to_create(tmp, cteam, league_name='lg'):
@@ -25,14 +28,22 @@ def _walk_to_create(tmp, cteam, league_name='lg'):
     return r, pwned, league
 
 
-def test_cteam_path_with_ampersand_is_not_run(tmp_path):
-    r, pwned, league = _walk_to_create(tmp_path, '/nonexistent/x&touch @PWNED@')
+UNSAFE = [
+    '/nonexistent/x&touch @PWNED@',
+    '/nonexistent/x>@PWNED@',
+    '/nonexistent/x;touch @PWNED@',
+    '/nonexistent/x|touch @PWNED@',
+    '/nonexistent/x`touch @PWNED@`',
+    '/nonexistent/x$(touch @PWNED@)',
+    '/nonexistent/x touch @PWNED@',
+    "/nonexistent/x'touch @PWNED@'",
+]
+
+
+@need_fonts
+@pytest.mark.parametrize('cteam', UNSAFE)
+def test_unsafe_cteam_path_is_not_run(tmp_path, cteam):
+    r, pwned, league = _walk_to_create(tmp_path, cteam)
     assert r.returncode == 0, r.stderr
     assert not os.path.exists(pwned)
     assert not os.path.exists(os.path.join(league, 'CTEAM.OUT'))
-
-
-def test_cteam_path_with_redirect_is_not_run(tmp_path):
-    r, pwned, league = _walk_to_create(tmp_path, '/nonexistent/x>@PWNED@')
-    assert r.returncode == 0, r.stderr
-    assert not os.path.exists(pwned)

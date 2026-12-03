@@ -1693,12 +1693,15 @@ static const char *nt_refusal(const char *word)
     return NULL;
 }
 
-/* A path that reaches the shell line below must hold no shell metacharacter, no quote and no control
- * character: the line is not quoted for these, and DOS COMMAND.COM has no safe quoting for them. */
+/* A path that reaches the shell line below is pasted in unquoted, and neither /bin/sh (host build) nor
+ * COMMAND.COM (DOS) has a quoting rule that is safe for every character. So only an allowlist passes:
+ * letters, digits and _ - . / \\ : + , @. Anything else (space, quote, ; $ ` ( ) & | < > ^ % and so on,
+ * or a control character) makes CREATE report CREATE FAILED before system() runs. */
 static int nt_path_safe(const char *p)
 {
     for (; *p; p++)
-        if ((unsigned char)*p < 32 || strchr("&|<>^%\"", *p) != NULL)
+        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') ||
+              strchr("_-./\\:+,@", *p) != NULL))
             return 0;
     return 1;
 }
