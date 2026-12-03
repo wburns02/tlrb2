@@ -65,6 +65,27 @@ schedules and plays it like any other team. No outside tool run is needed, per W
 9. Both ports. create.py is the reference; create_c matches it byte for byte (file parity
    tests over the V20, MAJ and TEAMID.DAT bytes). C89, no new array over 2 KB.
 
+### Revision 2026-12-03 (K1: colour offsets pinned, two rule 3 errors corrected)
+
+No rig diff was needed: the colour block was decoded and rig-proved on 2026-10-07 (notes/FORMATS.md, V20 header,
+"TEAM COLORS"; Edit Team Colors writes all 48 B on a swatch click) and has an accessor pair in tools/v20.py
+(`Team.colors()`, `Team.set_colors(main, accent)`, `H_COLOR = 44`). Rule 3 of the original contract is replaced by:
+
+3. Header. The V20 is a copy of the division's slot 0 team file (via tools/v20.py `Team`) with:
+   - +0 name, 14 B field, 1..13 upper case chars A-Z, space, '.', NUL padded (`Team.set_name`; the earlier text said
+     16 B and 1..15 chars, which is wrong: +14..+15 is the league code "cl" and stays as copied). The MAJ entry
+     name is 16 B but carries the same name, so the form limit is 13 chars for both;
+   - +16 abbr, 3 B field, 2..3 chars A-Z, NUL padded (`Team.set_abbr`);
+   - +19 stadium STEM, 8 B NUL padded, e.g. 'grass', 'ASTRO' (`Team.set_stadium`; the earlier text said "stadium
+     byte", which is wrong: it is the 8 B stem of STADIUMS/<STEM>.CFG, bytes after the NUL are stale);
+   - +44..+91 colours: main colour 8 shades x (r,g,b) at +44 (24 B), accent colour 8 shades at +68 (24 B), VGA 6 bit
+     values 0..63, light to dark (`Team.set_colors`; `v & 63` is applied). The form carries two 8-shade ramps;
+   - every roster record (slots 0..79) zeroed, then the header lists rebuilt by rosters.repair on the filled roster.
+   - +38 wins and +39 losses are set to 0 (the copied slot 0 team may carry a record). Every other header byte
+     stays as copied from the slot 0 file.
+
+Rules 1, 2 and 4 to 9 are unchanged.
+
 ## Build plan (each a normal tiered-build-loop task with its own holdout)
 
 v1 is REPLACE A TEAM (open question 1): the user picks the team to replace, the slot and stem
