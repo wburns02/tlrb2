@@ -135,8 +135,8 @@ def test_fill_empty_shape():
     for s in range(40):
         r, t = img[HDR + REC * s:HDR + REC * (s + 1)], img[HDR + REC * (s + 40):HDR + REC * (s + 41)]
         assert r[0] and t[0] and r[31] & 15 == codes[s]
-        assert r[:24] == t[:24]
-        assert r[23] == 0 or r[23] == t[23] or t[23] == 0     # season games byte zeroed in the twin
+        assert r[:23] == t[:23]
+        assert t[23] == 0                                     # C11 line in the roster half, season games byte zeroed in the twin
     assert img[HDR + REC * 40 + 23] == 0
 
 

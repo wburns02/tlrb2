@@ -23,6 +23,7 @@ for _p in (os.path.dirname(HERE), HERE):
 import rollover  # noqa: E402
 import rookies  # noqa: E402
 import rosters  # noqa: E402
+import statline  # noqa: E402
 import teamids  # noqa: E402
 import team_fill  # noqa: E402
 import v20  # noqa: E402
@@ -102,16 +103,19 @@ def fill_empty(image, season_year, rng, rookie_gen):
     batters. The batter codes are the team_fill ladder without the pitcher and the DH rungs
     (BATTER_LADDER), then one draw per remaining batter, code = BAT_REM[draw % 12] (the C20 remainder
     shares with the pitchers removed). All 14 position draws come first, then one rookie per slot in
-    slot order (roster half = the record, season half = the same record with the season stat bytes
-    zeroed, as team_fill.fill_image). Returns the 40 codes."""
+    slot order (roster half = the record with the C11 ratings-implied stat line, statline.fill, which draws
+    nothing; season half = the same record with every statline.SEASON_STAT_BYTES byte zeroed, as
+    create.season_half). Returns the 40 codes."""
     codes = [0] * PITCHER_SLOTS + list(BATTER_LADDER)
     while len(codes) < ROSTER_SLOTS:
         codes.append(BAT_REM[rng.draw() % len(BAT_REM)])
     for slot, code in enumerate(codes):
         rookie = bytearray(rookie_gen.make(code, season_year))
         rookie[31] = (rookie[31] & 0xF0) | (code & 0x0F)
+        statline.fill(rookie)                       # C11: the line the ratings imply, not the C4 placeholder
         twin = bytearray(rookie)
-        team_fill._zero_season_stats(twin)
+        for off in statline.SEASON_STAT_BYTES:
+            twin[off] = 0
         base = HEADER_LEN + slot * RECORD_LEN
         image[base:base + RECORD_LEN] = rookie
         image[base + 40 * RECORD_LEN:base + 41 * RECORD_LEN] = twin

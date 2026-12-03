@@ -602,21 +602,18 @@ static void ct_make(uint8_t *rec, int pos, int year)
 
 /* ---------------- the new team (create_team.py) ---------------- */
 
-/* the season stat bytes team_fill._SEASON_STAT_OFFSETS (not statline's list) */
+/* the season stat bytes of the season twin: statline.SEASON_STAT_BYTES (create.season_half) */
 static void ct_zero_season(uint8_t *rec)
 {
-    static const uint8_t OFFS[30] = {
-        23, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-        101, 102, 111, 112, 121, 122, 125, 126
-    };
     int i;
-    for (i = 0; i < 30; i++)
-        rec[OFFS[i]] = 0;
+    for (i = 0; i < (int)sizeof SL_SEASON_OFFS; i++)
+        rec[SL_SEASON_OFFS[i]] = 0;
 }
 
 /* create_team.fill_empty: slots 0..15 pitchers (code 0), 16..25 the BATTER_LADDER codes, 26..39 one draw
  * each (BAT_REM = team_fill.REM_TABLE[8:] by draw % 12). All 14 draws come before the rookies. Each slot gets
- * a rookie in the roster half and the season twin (record + 40) with the season stats zeroed. */
+ * a rookie in the roster half (with the C11 stat line, sl_fill) and the season twin (record + 40) with the
+ * season stats zeroed. */
 static void ct_fill(uint8_t *img, int year)
 {
     static const int LADDER[10] = { 1, 1, 2, 3, 4, 5, 6, 7, 8, 6 };
@@ -634,6 +631,7 @@ static void ct_fill(uint8_t *img, int year)
     for (i = 0; i < CT_ROSTER; i++) {
         ct_make(rookie, codes[i], year);
         rookie[31] = (uint8_t)((rookie[31] & 0xf0) | (codes[i] & 0x0f));
+        sl_fill(rookie);                        /* C11: the line the ratings imply, not the C4 placeholder */
         memcpy(twin, rookie, CT_REC);
         ct_zero_season(twin);
         memcpy(img + CT_HDR + CT_REC * i, rookie, CT_REC);
