@@ -86,6 +86,45 @@ No rig diff was needed: the colour block was decoded and rig-proved on 2026-10-0
 
 Rules 1, 2 and 4 to 9 are unchanged.
 
+### Revision 2026-12-03 (K2: replace-a-team made consistent with C12.3 and C69)
+
+The v1 build plan says "the slot and stem stay, TEAMID.DAT gives the slot a new stable id". That cannot hold:
+C12.3 resolves a team's id as the LOWEST k whose entry equals its stem and entries are never cleared or rewritten, so a
+team that keeps the stem keeps the old id and inherits the old franchise's history. v1 therefore changes the stem. The
+v1 contract, replacing rules 1, 2, 5, 6, 7, 8 for REPLACE mode (rules 3 as revised above, 4 and 9 unchanged; the ADD mode
+text stays for the later task):
+
+1. Target. form['replace'] = (L, slot) of an existing MAJ team (a `teamids.maj_teams` entry). The slot and the division
+   counts never change. Anything else: status `no-team`.
+2. Stem. The first of clasXlYN (X = a or n by league, Y = e for division 0 and w otherwise, N = 1..9) such that
+   `<STEM>.V20` does not exist in the league dir (any case), no MAJ team uses the stem and NO TEAMID.DAT entry equals it
+   (a retired franchise's stem must never match again). None: status `no-stem`. The old team's V20 stays on disk
+   unreferenced and untouched.
+3. (rule 3 of the K1 revision.)
+5. MAJ. Slot L, slot: name (16 B at S+0x0f+16*slot, upper case, NUL padded), abbr (3 B at S+0x18f+3*slot), stem (8 B at
+   S+0x1d7+8*slot, NUL padded). Every other MAJ byte stays as it was.
+6. TEAMID.DAT. The league's table if it exists, else `teamids.make_table(MAJ before the change)` (every current team keeps
+   its engine id; this is what ROSTERS /EXPAND does). The new team gets the lowest k, in the league's half (AL 0..15, NL
+   16..29; 30 and 31 are ALLSTAR), whose entry is unused (first byte NUL). The entry is the new stem. No such k: status
+   `no-id` and nothing is written. The replaced team keeps its entry, so its history stays under its old id. HISTORY.DAT
+   is not touched.
+7. Timing. The MAJ day byte (0x20a) must be 0 (generated schedule start), 7 (stock new season set up) or 0xf3 (season
+   over, the offseason). Any other day: status `season-under-way`.
+8. Release. Every named record of the replaced team's roster half (slots 0..39, with its season-half twin) goes to the
+   free-agent pools exactly as C69 does (create.release_slot's pool search: POOL1..POOL4 in order, a pool file of the wrong
+   size is skipped, a missing one starts from `rosters.pool_blank`, pitchers take pool slots 0..15 and batters 16..39,
+   the lowest free slot first, `write_pair`, pool years 0). If the pools cannot hold all of them: status `pool` and
+   nothing is written.
+9. Write order. New V20, then TEAMID.DAT, then the MAJ, then the pool files. A crash before the MAJ leaves the old team
+   live and at most an unreferenced V20 and a TEAMID.DAT entry. A crash between the MAJ and the pools loses the
+   released players (they stay in the unreferenced old V20) but never duplicates a player.
+10. Season year for the rookies: the byte 21 of the template team's first named record (create.year_byte), default 123.
+11. Result. `create_team(league_dir, form, seed)` returns a dict with `status` ('ok' or one of the codes above, or
+    `bad-form` for an invalid form or `no-league` for a missing or short MAJ), and on ok also `stem`, `id`, `slot`,
+    `league`. form = {'replace': (L, slot), 'name', 'abbr', 'stadium' (stem, 1..8 chars of A-Z a-z 0-9, default 'grass'),
+    'main', 'accent' (8 (r,g,b) triples each)}. The abbr must be unique among the league's teams; a name or abbr already in
+    use is `bad-form`.
+
 ## Build plan (each a normal tiered-build-loop task with its own holdout)
 
 v1 is REPLACE A TEAM (open question 1): the user picks the team to replace, the slot and stem
