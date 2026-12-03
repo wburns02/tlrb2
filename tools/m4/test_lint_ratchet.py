@@ -77,3 +77,34 @@ def test_missing_baseline_is_an_error_not_a_pass(tmp_path):
     src(tmp_path, "x = 1\nprint(x)\n")
     rc, out, _ = run(tmp_path, None)
     assert rc == 2
+
+
+HOOK = os.path.join(ROOT, "scripts", "hooks", "pre-commit")
+
+
+def hook_repo(tmp_path, body):
+    """A throwaway git repo carrying the real hook, ratchet script, ruff.toml and an empty baseline."""
+    import shutil
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "web").mkdir()
+    (tmp_path / "scripts" / "hooks").mkdir(parents=True)
+    shutil.copy(SCRIPT, tmp_path / "tools" / "lint_ratchet.py")
+    shutil.copy(CONFIG, tmp_path / "ruff.toml")
+    shutil.copy(HOOK, tmp_path / "scripts" / "hooks" / "pre-commit")
+    (tmp_path / "tools" / "lint_baseline.json").write_text("{}")
+    (tmp_path / "tools" / "mod.py").write_text(body)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    return subprocess.run(["sh", str(tmp_path / "scripts" / "hooks" / "pre-commit")], cwd=tmp_path,
+                          capture_output=True, text=True)
+
+
+def test_pre_commit_hook_passes_clean_tree(tmp_path):
+    p = hook_repo(tmp_path, "x = 1\nprint(x)\n")
+    assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_pre_commit_hook_blocks_a_new_lint_error(tmp_path):
+    # positive control: identical tree to the passing case plus one unused import
+    p = hook_repo(tmp_path, "import os\nx = 1\nprint(x)\n")
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert "F401" in p.stdout

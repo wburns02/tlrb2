@@ -37,7 +37,7 @@ Builders (GLM-Flash via Hive) and the brain/orchestrator work in per-item worktr
 - Lint: `ruff.toml` (ruff default rules) plus a ratchet. `python3 tools/lint_ratchet.py` freezes the per-rule error
   counts in `tools/lint_baseline.json` (826 errors across tools and web, ruff 0.14.14: E702, E701, E402, F405, F401,
   E741 lead) and fails when any rule's count rises or a new rule appears. After fixing violations, lower the ceiling
-  with `--update` (it refuses to raise). Not wired into CI or a hook; `tools/m4/test_lint_ratchet.py` covers it (skips when ruff is not installed; ruff.toml pins 0.14.x). No
+  with `--update` (it refuses to raise). No CI in the repo. Wired as a git hook: `git config core.hooksPath scripts/hooks` (once per clone) runs it on every commit, and `tools/m4/test_lint_ratchet.py` covers the repo ceiling and the hook (skips when ruff is not installed; ruff.toml pins 0.14.x). No
   typecheck config.
 - Fixed 2026-12-03: the `tools/m4/menu_patch.py` SyntaxWarning (invalid escape in the module docstring).
 - DOS far-data budget: a 59 KB array broke DOS parity while the host build passed (240-entry cap passes). Specs now cap

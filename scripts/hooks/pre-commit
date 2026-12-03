@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lint ratchet gate: per-rule ruff counts may fall but never rise (tools/lint_ratchet.py).
+# Enable once per clone: git config core.hooksPath scripts/hooks
+# Needs ruff 0.14.x on PATH (ruff.toml pins it); a missing ruff fails the commit (exit 2), it does not pass.
+cd "$(git rev-parse --show-toplevel)" || exit 2
+exec python3 tools/lint_ratchet.py

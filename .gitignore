@@ -10,3 +10,4 @@ __pycache__/
 *.img
 *.lst
 .claude/worktrees/
+tools/m4/create_team_c/create_team_host
