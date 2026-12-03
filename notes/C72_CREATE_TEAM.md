@@ -125,6 +125,28 @@ text stays for the later task):
     'main', 'accent' (8 (r,g,b) triples each)}. The abbr must be unique among the league's teams; a name or abbr already in
     use is `bad-form`.
 
+### Revision 2026-12-03 (K2b: roster fill and header lists corrected)
+
+Two statements of the locked contract cannot be built as written. Corrections (the Python reference
+tools/m4/create_team.py implements these; the C port matches it):
+
+- Rule 3 / 4, template. The new V20 starts from the REPLACED team's own V20 (not slot 0 of a division): all 80
+  records zeroed, then name, abbr, stadium, colours and record (0 wins, 0 losses) set per the K1 revision. Every other
+  header byte stays as copied.
+- Rule 4, fill. `team_fill.fill_image` on an all-empty image assigns ladder positions in vacancy order, which puts
+  catchers into pitcher slots 8..15. It is replaced by `fill_empty`: slots 0..15 are pitchers (position code 0), slots
+  16..39 batters. The first 10 batter codes are BATTER_LADDER = C, C, 1B, 2B, 3B, SS, LF, CF, RF, LF = (1, 1, 2, 3, 4,
+  5, 6, 7, 8, 6). The other 14 batters each take one RNG draw, code = BAT_REM[draw % 12], BAT_REM = team_fill.REM_TABLE[8:]
+  (the C20 remainder shares without the pitchers). All 14 position draws come first, then one rookie per slot in slot
+  order (rookie = RookieGen.make(code, season_year), byte 31 low nibble forced to the code); the season twin (record
+  40 + slot) is the same bytes with the season stat bytes zeroed (as team_fill.fill_image).
+- Rule 3, header lists. `rosters.repair` needs unchanged same type reserves and cannot work on a fully new roster; the
+  lists (staff, lineup, defence, bench, reserves) are built by `rosters.depth_rebuild(image)`, the AI team rebuild.
+- Rule 11, name and abbr. Duplicate check is strict over every MAJ team of both leagues, the replaced team included
+  (a form that keeps the old name or abbr is `bad-form`). Status check order: no-league, bad-form, no-team,
+  (duplicate name or abbr: bad-form), season-under-way, no-stem, no-id, pool.
+- Rule 11, optional argument `anms_dir=None` selects the face animation directory (`rookies.load_faces`).
+
 ## Build plan (each a normal tiered-build-loop task with its own holdout)
 
 v1 is REPLACE A TEAM (open question 1): the user picks the team to replace, the slot and stem
