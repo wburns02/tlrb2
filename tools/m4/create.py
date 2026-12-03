@@ -40,6 +40,7 @@ from dynview import (C_BLACK, C_WHITE, C_DRED, C_TITLE_RED, C_HEADER_GOLD,  # no
 # ---------------------------------------------------------------- constants
 (S_TEAM, S_SLOT, S_EDIT, S_CONFIRM, S_DONE, S_RELEASE,
  S_TRADE_TEAM, S_TRADE_PICK, S_TRADE_OFFER) = range(9)
+S_NT = 9                                  # C72c: NEW TEAM (REPLACE A TEAM), after S_TRADE_OFFER
 KEY_BACK = 8
 
 RECORD_LEN = rookies.RECORD_LEN           # 143
@@ -86,8 +87,9 @@ COLS_SLOT = [('SLOT', _cx(0), 4, 'L'), ('PLAYER', _cx(5), 20, 'L'),
              ('POS', _cx(26), 4, 'L'), ('AGE', _cx(31), 4, 'R'),
              ('ROLE', _cx(36), 5, 'L')]
 COLS_ONE = [(' ', _cx(0), 42, 'L')]
+COLS_NT = [('FIELD', _cx(0), 13, 'L'), ('VALUE', _cx(14), 27, 'L')]
 
-FOOT_TEAM = 'UP DOWN   ENTER PICK   ESC EXIT'
+FOOT_TEAM = 'UP DOWN  ENTER PICK  N NEW TEAM  ESC EXIT'
 FOOT_SLOT = 'UP DOWN  ENTER NEW  C COPY  ESC TEAMS'
 FOOT_RELEASE = 'Y RELEASE   N ESC BACK'
 FOOT_TRADE_TEAM = 'UP DOWN   ENTER PICK   ESC BACK'
@@ -95,6 +97,7 @@ FOOT_TRADE_PICK = 'UP DOWN  ENTER PICK  ESC BACK'
 FOOT_TRADE_OFFER = 'Y PROPOSE   N ESC BACK'
 FOOT_CONFIRM = 'ENTER REPLACE   ESC BACK'
 FOOT_DONE = 'ENTER CREATE ANOTHER   ESC EXIT'
+FOOT_NT = 'UP DOWN LEFT RIGHT  ENTER  ESC TEAMS'
 FOOT_NAME = 'TYPE NAME   UP DOWN   ESC SLOTS'
 FOOT_SAVE = 'ENTER SAVE   UP DOWN   ESC SLOTS'
 FOOT_FIELD = 'UP DOWN LEFT RIGHT  A AUTO  N NAME  ESC'
@@ -108,6 +111,25 @@ TRADE_SP_WANTED = 5                       # a team with fewer named SP than this
 BUDGET_BAT = (0, 36, 45, 54)              # C31: points per budget mode, batters
 BUDGET_PIT = (0, 18, 24, 28)              # pitchers
 BUDGET_NAMES = ('OFF', 'ROOKIE', 'REGULAR', 'STAR')
+
+# C72c NEW TEAM (REPLACE A TEAM, notes/C72_CREATE_TEAM.md). Rows: 0 NAME, 1 ABBR, 2 MAIN COLOR,
+# 3 ACCENT COLOR, 4 STADIUM, 5 CREATE.
+NT_ROWS = 6
+NT_CREATE_ROW = 5
+NT_NAME_MAX, NT_ABBR_MAX = 13, 3
+NT_MAIN_DEF, NT_ACCENT_DEF = 1, 8         # NAVY, RED
+STEM_CHARS = frozenset(string.ascii_letters + string.digits)
+# the 16 colours of the two pickers: (name, (r, g, b)), 6 bit VGA values; ramp(index) gives the shades
+PALETTE = [('BLACK', (12, 12, 12)), ('NAVY', (6, 9, 26)), ('ROYAL', (8, 18, 46)),
+           ('SKY', (28, 44, 58)), ('GREEN', (6, 32, 14)), ('TEAL', (6, 34, 34)),
+           ('PURPLE', (28, 10, 36)), ('MAROON', (30, 6, 10)), ('RED', (50, 8, 10)),
+           ('ORANGE', (60, 26, 4)), ('GOLD', (58, 46, 6)), ('YELLOW', (62, 58, 12)),
+           ('BROWN', (28, 16, 8)), ('GRAY', (30, 30, 32)), ('SILVER', (46, 46, 48)),
+           ('WHITE', (60, 60, 60))]
+# create_team status -> the message on the NEW TEAM footer (requirement 7e)
+NT_REFUSAL = {'bad-form': 'NAME OR ABBR ALREADY USED', 'season-under-way': 'SEASON UNDER WAY',
+              'no-stem': 'LEAGUE FULL', 'no-id': 'LEAGUE FULL', 'pool': 'POOL FULL',
+              'no-team': 'TEAM NOT FOUND', 'no-league': 'NO LEAGUE FILE'}
 
 
 # ---------------------------------------------------------------- league data
@@ -592,15 +614,23 @@ def copy_form(image, slot, ctx):
             'r': r, 'face': face}
 
 
+def _nt_blank():
+    """The NEW TEAM form before N opens it (C72c requirement 2)."""
+    return {'name': '', 'abbr': '', 'main': NT_MAIN_DEF, 'accent': NT_ACCENT_DEF,
+            'stad': 0, 'stads': []}
+
+
 def start_state():
     return {'screen': S_TEAM, 'cursor': 0, 'team': 0, 'slot': 0, 'form': blank_form(),
             'msg': '', 'budget': 0, 'seed': 1, 'image': bytes(IMAGE_LEN),
-            'give': 0, 'get': 0, 'bteam': 0, 'bimage': bytes(IMAGE_LEN)}
+            'give': 0, 'get': 0, 'bteam': 0, 'bimage': bytes(IMAGE_LEN),
+            'nt': _nt_blank()}
 
 
 def _copy(st):
     out = dict(st)
     out['form'] = dict(st['form'], r=list(st['form']['r']))
+    out['nt'] = dict(st['nt'], stads=list(st['nt']['stads']))
     return out
 
 
@@ -668,6 +698,9 @@ def _step_team(st, key, ctx):
         st['team'] = st['cursor']
         st['image'] = read_v20(ctx['league_dir'], ctx['teams'][st['team']][1])
         st['screen'], st['cursor'] = S_SLOT, 0
+        return st, False
+    if key in (78, 110) and n:               # C72c: N opens NEW TEAM for the highlighted team
+        nt_open(st, ctx)
         return st, False
     st['cursor'] = _list_key(st['cursor'], key, n)
     return st, False
@@ -899,10 +932,155 @@ def _step_done(st, key, ctx):
     return st, False
 
 
+# ---------------------------------------------------------------- new team (C72c)
+def header_stadium(league_dir, stem):
+    """The stadium stem of a team: V20 header bytes 19..26 (read_v20), cut at the first NUL, as text."""
+    return read_v20(league_dir, stem)[19:27].split(b'\0', 1)[0].decode('latin-1')
+
+
+def nt_stadiums(ctx):
+    """Requirement 5: the distinct stadium stems of the league's teams, in ctx['teams'] order of first
+    appearance, kept in their stored case; only stems of 1..8 chars A-Z a-z 0-9. ['grass'] when none."""
+    out = []
+    for _k, stem, _d in ctx['teams']:
+        s = header_stadium(ctx['league_dir'], stem)
+        if 1 <= len(s) <= 8 and all(c in STEM_CHARS for c in s) and s not in out:
+            out.append(s)
+    return out or ['grass']
+
+
+def ramp(index):
+    """Requirement 4: the 8 shades of PALETTE[index], light to dark. Shade k is
+    min(63, v * (16 - 2 * k) // 8) for each channel v (integer math)."""
+    c = PALETTE[index][1]
+    return [tuple(min(63, v * (16 - 2 * k) // 8) for v in c) for k in range(8)]
+
+
+def nt_open(st, ctx):
+    """Requirements 1 and 5: N on the team list opens the form for the highlighted team (the one
+    replaced). The stadium defaults to the team's own stadium when the list has it, else index 0."""
+    st['team'] = st['cursor']
+    stads = nt_stadiums(ctx)
+    own = header_stadium(ctx['league_dir'], ctx['teams'][st['team']][1])
+    st['nt'] = dict(_nt_blank(), stads=stads, stad=stads.index(own) if own in stads else 0)
+    st['screen'], st['cursor'] = S_NT, 0
+
+
+def _nt_letter(key):
+    """The upper case letter for an A-Z or a-z key, else None."""
+    if 97 <= key <= 122:
+        return chr(key - 32)
+    if 65 <= key <= 90:
+        return chr(key)
+    return None
+
+
+def _nt_type(text, key, mx, name_row):
+    """Requirement 6 for one text field: BACKSPACE drops the last char; a letter appends its upper case
+    while the field has room. Only the NAME field also takes a space (not as the first char) and '.'.
+    Any other key leaves the text as it is."""
+    if key == KEY_BACK:
+        return text[:-1]
+    if len(text) >= mx:
+        return text
+    ch = _nt_letter(key)
+    if ch is None and name_row:
+        if key == 32 and text:
+            ch = ' '
+        elif key == 46:
+            ch = '.'
+    return text + ch if ch else text
+
+
+def _nt_target(st, ctx):
+    """Requirement 7c: (L, slot) of the replaced team. The first sorted *.MAJ is read as teams() reads
+    it, and the teamids.maj_teams entry whose stem equals the team's stem (ASCII case-insensitive) is
+    taken. None when there is no such entry."""
+    majs = sorted(glob.glob(os.path.join(ctx['league_dir'], '*.MAJ')))
+    if not majs:
+        return None
+    try:
+        with open(majs[0], 'rb') as fh:
+            d = fh.read(MAJ_MIN_LEN)
+    except OSError:
+        return None
+    if len(d) < MAJ_MIN_LEN:
+        return None
+    want = ascii_upper(ctx['teams'][st['team']][1])
+    for L, slot, stem in teamids.maj_teams(d):
+        if ascii_upper(stem.split(b'\0', 1)[0].decode('latin-1')) == want:
+            return (L, slot)
+    return None
+
+
+def _nt_create(st, ctx):
+    """Requirement 7, CREATE. The two local checks come first and write nothing. Then the session seed
+    takes one LCG step and create_team runs on the form. A refusal sets its message and keeps the form;
+    ok reloads the team list and lands on the new team's slot list."""
+    nt = st['nt']
+    if nt['name'].strip(' ') == '':
+        st['msg'] = 'TYPE A TEAM NAME'
+        return
+    if len(nt['abbr']) < 2:
+        st['msg'] = 'ABBR NEEDS 2 OR 3 LETTERS'
+        return
+    rep = _nt_target(st, ctx)
+    if rep is None:
+        st['msg'] = 'TEAM NOT FOUND'
+        return
+    st['seed'] = (st['seed'] * 1103515245 + 12345) % 2 ** 31
+    import create_team                    # lazy: create_team imports this module
+    form = {'replace': rep, 'name': nt['name'], 'abbr': nt['abbr'],
+            'stadium': nt['stads'][nt['stad']], 'main': ramp(nt['main']),
+            'accent': ramp(nt['accent'])}
+    res = create_team.create_team(ctx['league_dir'], form, st['seed'], ctx['anms_dir'])
+    if res['status'] != 'ok':
+        st['msg'] = NT_REFUSAL.get(res['status'], 'TEAM NOT CREATED')
+        return
+    ctx['teams'] = teams(ctx['league_dir'])
+    st['msg'] = 'TEAM CREATED'
+    idx = next((i for i, t in enumerate(ctx['teams'])
+                if ascii_upper(t[1]) == ascii_upper(res['stem'])), None)
+    if idx is None:                       # not expected: the new team is on disk and in the MAJ
+        st['screen'], st['cursor'] = S_TEAM, 0
+        return
+    st['team'] = idx
+    st['image'] = read_v20(ctx['league_dir'], ctx['teams'][idx][1])
+    st['screen'], st['cursor'] = S_SLOT, 0
+
+
+def _step_nt(st, key, ctx):
+    """The NEW TEAM form (requirement 6). UP / DOWN move one row, no wrap. ENTER moves down on rows 0..4
+    and runs CREATE on row 5. LEFT / RIGHT cycle the colour (rows 2, 3) or the stadium (row 4). Typing
+    reaches NAME (row 0) and ABBR (row 1) only. ESC returns to the team list on the replaced team."""
+    nt = st['nt']
+    cur = st['cursor']
+    if key == KEY_ESC:
+        st['screen'], st['cursor'] = S_TEAM, st['team']
+    elif key in (KEY_UP, KEY_DOWN):
+        st['cursor'] = _list_key(cur, key, NT_ROWS)
+    elif key == KEY_ENTER:
+        if cur == NT_CREATE_ROW:
+            _nt_create(st, ctx)
+        else:
+            st['cursor'] = cur + 1
+    elif cur == 0:
+        nt['name'] = _nt_type(nt['name'], key, NT_NAME_MAX, True)
+    elif cur == 1:
+        nt['abbr'] = _nt_type(nt['abbr'], key, NT_ABBR_MAX, False)
+    elif cur in (2, 3) and key in (KEY_LEFT, KEY_RIGHT):
+        fld = 'main' if cur == 2 else 'accent'
+        nt[fld] = (nt[fld] + (-1 if key == KEY_LEFT else 1)) % len(PALETTE)
+    elif cur == 4 and key in (KEY_LEFT, KEY_RIGHT):
+        nt['stad'] = (nt['stad'] + (-1 if key == KEY_LEFT else 1)) % len(nt['stads'])
+    return st, False
+
+
 _STEPS = {S_TEAM: _step_team, S_SLOT: _step_slot, S_EDIT: _step_edit,
           S_CONFIRM: _step_confirm, S_DONE: _step_done,
           S_RELEASE: _step_release, S_TRADE_TEAM: _step_trade_team,
-          S_TRADE_PICK: _step_trade_pick, S_TRADE_OFFER: _step_trade_offer}
+          S_TRADE_PICK: _step_trade_pick, S_TRADE_OFFER: _step_trade_offer,
+          S_NT: _step_nt}
 
 
 def step(state, key, ctx):
@@ -956,6 +1134,18 @@ def _list_view(st, ctx):
         rows = [('GIVE ' + rosters.pname(record(st['image'], st['give'])),),
                 ('GET  ' + rosters.pname(record(st['bimage'], st['get'])),)]
         return 'PROPOSE A TRADE', COLS_ONE, rows, FOOT_TRADE_OFFER, False
+    if scr == S_NT:
+        nt = st['nt']
+        cur = st['cursor']
+        rows = [('NAME', nt['name'] + (CURSOR if cur == 0 and len(nt['name']) < NT_NAME_MAX
+                                       else '')),
+                ('ABBR', nt['abbr'] + (CURSOR if cur == 1 and len(nt['abbr']) < NT_ABBR_MAX
+                                       else '')),
+                ('MAIN COLOR', PALETTE[nt['main']][0]),
+                ('ACCENT COLOR', PALETTE[nt['accent']][0]),
+                ('STADIUM', ascii_upper(nt['stads'][nt['stad']])),
+                ('CREATE', 'PRESS ENTER')]
+        return 'NEW TEAM: ' + ctx['teams'][st['team']][2], COLS_NT, rows, FOOT_NT, True
     if scr == S_CONFIRM:
         old = record(st['image'], st['slot'])
         rows = [('THIS REPLACES ' + name_display(old[0:20], 18),),
@@ -1090,7 +1280,8 @@ def render(st, ctx):
     draw_panel(fb)
     _draw_title(fb, bold_ft, title)
     _draw_list(fb, main_ft, cols, rows, st['cursor'], hl,
-               st['msg'] if st['msg'] and st['screen'] in (S_SLOT, S_RELEASE, S_TRADE_OFFER)
+               st['msg'] if st['msg'] and st['screen'] in (S_SLOT, S_RELEASE, S_TRADE_OFFER,
+                                                           S_NT)
                else footer)
     return fb
 

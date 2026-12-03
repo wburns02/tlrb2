@@ -428,7 +428,7 @@ def test_no_teams(tmp_path):
     assert (st['screen'], st['cursor'], ex) == (cr.S_TEAM, 0, False)
     title, cols, rows, footer, hl = cr._list_view(st, ctx)
     assert rows == [('NO TEAMS FOUND', '')] and hl is False
-    assert footer == 'UP DOWN   ENTER PICK   ESC EXIT'
+    assert footer == 'UP DOWN  ENTER PICK  N NEW TEAM  ESC EXIT'
     assert walk(ctx, [ESC])[1] is True
 
 
@@ -1373,7 +1373,7 @@ def test_foot_field_text_c37():
     assert len(cr.FOOT_FIELD) == 39
     assert cr.FOOT_NAME == 'TYPE NAME   UP DOWN   ESC SLOTS'
     assert cr.FOOT_SAVE == 'ENTER SAVE   UP DOWN   ESC SLOTS'
-    assert cr.FOOT_TEAM == 'UP DOWN   ENTER PICK   ESC EXIT'
+    assert cr.FOOT_TEAM == 'UP DOWN  ENTER PICK  N NEW TEAM  ESC EXIT'
     assert cr.FOOT_SLOT == 'UP DOWN  ENTER NEW  C COPY  ESC TEAMS'
     assert cr.FOOT_CONFIRM == 'ENTER REPLACE   ESC BACK'
     assert cr.FOOT_DONE == 'ENTER CREATE ANOTHER   ESC EXIT'
