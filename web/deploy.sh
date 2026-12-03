@@ -1,6 +1,6 @@
 #!/bin/bash
 # deploy.sh [--force]: push the current repo state to the browser build in one step.
-#  1. copy our built EXEs (DYNASTY, DYNVIEW, HISTWR, ROSTERS, CREATE) into the web stage install
+#  1. copy our built EXEs (DYNASTY, DYNVIEW, HISTWR, ROSTERS, CREATE, CTEAM) into the web stage install
 #  2. apply the BAT patch and the C10 menu patch to the stage (both idempotent)
 #  3. build the js-dos bundle (stage + faces overlay + stadium CD) next to the served one
 #  4. stop if nothing changed (bundle and index.html), unless --force
@@ -24,7 +24,7 @@ say() { printf '[deploy] %s\n' "$*"; }
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || say "warning: repo has uncommitted changes"
 say "repo $(git -C "$REPO" rev-parse --short HEAD)"
 
-for e in blob/DYNASTY.EXE dynview_c/DYNVIEW.EXE histwr/HISTWR.EXE rosters_c/ROSTERS.EXE create_c/CREATE.EXE; do
+for e in blob/DYNASTY.EXE dynview_c/DYNVIEW.EXE histwr/HISTWR.EXE rosters_c/ROSTERS.EXE create_c/CREATE.EXE create_team_c/CTEAM.EXE; do
   cmp -s "$REPO/tools/m4/$e" "$STAGE/TONY2/${e#*/}" || cp "$REPO/tools/m4/$e" "$STAGE/TONY2/"   # same bytes: keep the mtime
 done
 python3 "$REPO/tools/m4/rig/bat_patch.py" "$STAGE/TONY2"
