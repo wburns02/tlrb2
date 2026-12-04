@@ -42,6 +42,8 @@ def test_every_installed_exe_is_tracked_and_present():
     for rel in dynasty_gate.INSTALL_EXES:
         p = os.path.join(TOOLS, 'm4', rel)
         assert os.path.isfile(p), rel
+        if not os.path.exists(os.path.join(REPO, '.git')):
+            continue                                   # a source tree copied without .git: presence only
         r = subprocess.run(['git', 'ls-files', '--error-unmatch', p], cwd=REPO,
                            capture_output=True)
         assert r.returncode == 0, f'{rel} is not tracked: a clean checkout cannot install it'
@@ -54,7 +56,21 @@ def test_copy_exes_puts_cteam_beside_create(tmp_path):
     assert (tmp_path / 'CTEAM.EXE').read_bytes()[:2] == b'MZ'
 
 
-def test_setup_fresh_uses_copy_exes():
-    src = open(os.path.join(HERE, 'dynasty_gate.py')).read()
-    body = src[src.index('def setup_fresh'):src.index('def launch')]
-    assert 'copy_exes(install)' in body
+def test_setup_fresh_installs_cteam(tmp_path, monkeypatch):
+    """Behavioural (C72f): run the real setup_fresh against a stand-in source tree and check the install
+    it produces. Only the two game-data patchers and the /mnt/nvme source are replaced."""
+    src = tmp_path / 'src'
+    (src / 'TEAMS' / 'CLASSIC').mkdir(parents=True)
+    (src / 'TONY2.BAT').write_text('stub')
+    install = tmp_path / 'work' / 'TONY2'
+    monkeypatch.setattr(dynasty_gate, 'SOURCE', str(src))
+    monkeypatch.setattr(dynasty_gate, 'INSTALL', str(install))
+    monkeypatch.setattr(dynasty_gate.bat_patch, 'patch', lambda d: True)
+    monkeypatch.setattr(dynasty_gate.menu_patch, 'patch', lambda d: None)
+    dynasty_gate.setup_fresh(str(install))
+    for rel in dynasty_gate.INSTALL_EXES:
+        got = install / os.path.basename(rel)
+        assert got.is_file(), rel
+        assert got.read_bytes() == open(os.path.join(TOOLS, 'm4', rel), 'rb').read(), rel
+    assert (install / 'CTEAM.EXE').read_bytes()[:2] == b'MZ'
+    assert (install / 'TONY2.BAT').is_file()
